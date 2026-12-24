@@ -1,0 +1,53 @@
+# AeroNavis
+
+**Offline-first, AI-assisted Android car navigation during GNSS/GPS degradation and unavailability.**
+
+> **Project Status:** Revision 2 — Planning & Specification Stage (Documentation Only). Application code, trained models, and field measurements await implementation and validation.
+
+---
+
+## Overview
+
+AeroNavis is designed to let drivers download a region before leaving mobile coverage, search and route locally without internet access, and receive honest uncertainty feedback when satellite positioning becomes unreliable (such as beneath flyovers or inside tunnels). When position hypotheses disagree or validated tracking limits expire, AeroNavis pauses turn-specific directions rather than guessing.
+
+### Planned Technical Stack
+
+- **Android**: Kotlin, Jetpack Compose, Material 3, Coroutines, MVVM, Room, `SensorManager`, `LocationManager` (proposed floor: Android API 29)
+- **Navigation & Sensor Fusion**: 15-dimensional error-state EKF in Kotlin with conditional vehicle constraints
+- **Optional AI/ML**: PyTorch TCN experiments and LiteRT (CPU float & INT8) inference if promoted by validation gates
+- **Offline Mapping & Routing**: MapLibre Native with prebuilt regional OpenStreetMap-derived packs (routing engine selection open between pinned GraphHopper reader and native engine such as Valhalla)
+
+For the full reading order and technical specifications, see [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md).
+
+---
+
+## Documentation
+
+- [Planning Guide & Reading Order](DOCUMENTATION_INDEX.md)
+- [Product Requirements (PRD)](PRD.md)
+- [Technical Requirements (TRD)](TRD.md)
+- [System Design](SYSTEM_DESIGN.md)
+- [Evidence & Field Validation](RESEARCH_FEASIBILITY_RISKS.md)
+- [Technology Decision Matrix](TECH_STACK_DECISION_MATRIX.md)
+- [Offline Storage & Service Boundaries](BACKEND_DATABASE_SCHEMA.md)
+- [Driver Journeys](APP_FLOW.md)
+- [Android & Web Design Brief](UI_UX_DESIGN_BRIEF.md)
+- [Proposed Delivery Plan](IMPLEMENTATION_PLAN.md)
+- [Requirement Traceability Matrix](REQUIREMENT_TRACEABILITY_MATRIX.md)
+
+---
+
+## Contributing
+
+Contributions from first-time contributors, students, Android/Kotlin engineers, AI/ML researchers, navigation specialists, and technical writers are welcome!
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) for onboarding, environment status, branching, commit conventions, and PR guidelines.
+- Review [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.
+- Check [SUPPORT.md](SUPPORT.md) for how to ask questions.
+- Report security or privacy vulnerabilities privately following [SECURITY.md](SECURITY.md).
+
+---
+
+## License
+
+AeroNavis is licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 Sumit Tiwari`).

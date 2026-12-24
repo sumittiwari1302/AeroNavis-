@@ -1,0 +1,64 @@
+name: Feature Request
+description: Propose a new feature, module enhancement, or capability aligned with AeroNavis requirements.
+title: "[Feature]: "
+labels: ["type: feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check `PRD.md`, `IMPLEMENTATION_PLAN.md`, and existing issues before proposing a new feature.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Feature Summary
+      description: A concise overview of the proposed feature.
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Being Solved
+      description: What problem or user/developer need does this address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe the solution you have in mind and which modules it affects.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: How should the feature behave under normal, offline, and degraded conditions?
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: Measurable conditions or tests required to consider this feature complete.
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Other approaches or trade-offs you considered.
+
+  - type: textarea
+    id: docs
+    attributes:
+      label: Related Documentation
+      description: Link relevant requirement IDs (e.g., FR-005, NFR-001) or documents (`PRD.md`, `TRD.md`, `SYSTEM_DESIGN.md`).

@@ -1,0 +1,84 @@
+name: Bug Report
+description: Report a defect, crash, specification mismatch, or unexpected behavior in AeroNavis.
+title: "[Bug]: "
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug! Please search existing issues first and **never attach real user location recordings, device identifiers, or secrets**.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Bug Summary
+      description: A clear and concise description of what the bug is.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Step-by-step instructions to reproduce the behavior.
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+      description: What you expected to happen (include relevant FR/NFR/TRD reference if applicable).
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual Behavior
+      description: What actually happened.
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: App/commit version, OS, Python/Gradle version, or pack version if applicable.
+      placeholder: "e.g. commit 07ed713 / Android 14 / API 34"
+
+  - type: input
+    id: device
+    attributes:
+      label: Android Version & Device Details (if relevant)
+      description: Device model, Android API level, and sensor availability (e.g., gyro/NavIC).
+      placeholder: "e.g. Pixel 7, Android 14 (API 34), gyro present"
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      options:
+        - Low (minor issue or cosmetic)
+        - Medium (degraded behavior with workaround)
+        - High (blocks core flow or causes crash)
+        - Critical (safety/privacy/data integrity risk — do not post secrets or private traces)
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or Screenshots
+      description: Paste redacted logs or screenshots. Remove any private coordinates, device IDs, or tokens.
+      render: text
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Any other context, links to related issues, or documentation references.

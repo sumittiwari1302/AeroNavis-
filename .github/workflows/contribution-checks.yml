@@ -1,0 +1,70 @@
+name: Contribution Checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-repo-docs:
+    name: Validate YAML templates and local Markdown links
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate GitHub YAML files
+        run: |
+          python3 - <<'EOF'
+          import pathlib, sys
+          try:
+              import yaml
+          except ImportError:
+              import subprocess
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "pyyaml"])
+              import yaml
+
+          yaml_files = list(pathlib.Path(".github").rglob("*.yml")) + list(pathlib.Path(".github").rglob("*.yaml"))
+          for path in sorted(yaml_files):
+              with path.open("r", encoding="utf-8") as f:
+                  yaml.safe_load(f)
+              print(f"OK YAML: {path}")
+          EOF
+
+      - name: Validate local Markdown links
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re, sys
+
+          link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+          errors = []
+
+          for md in sorted(pathlib.Path(".").rglob("*.md")):
+              if ".git" in md.parts:
+                  continue
+              text = md.read_text(encoding="utf-8")
+              for match in link_re.finditer(text):
+                  target = match.group(1).strip()
+                  if target.startswith(("http://", "https://", "mailto:", "tel:", "#")):
+                      continue
+                  target_path = target.split("#", 1)[0]
+                  if not target_path:
+                      continue
+                  resolved = (md.parent / target_path).resolve()
+                  if not resolved.exists():
+                      errors.append(f"{md}: broken link -> {target}")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("All local Markdown links are valid.")
+          EOF

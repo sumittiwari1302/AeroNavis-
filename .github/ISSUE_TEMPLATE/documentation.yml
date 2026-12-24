@@ -1,0 +1,44 @@
+name: Documentation Improvement
+description: Report missing, unclear, or outdated documentation, or propose a documentation improvement.
+title: "[Docs]: "
+labels: ["type: documentation"]
+body:
+  - type: input
+    id: area
+    attributes:
+      label: Documentation Area
+      description: Which area of documentation needs attention?
+      placeholder: "e.g. Onboarding, Android setup, Architecture, AI/ML rules"
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Missing Information
+      description: What is unclear, inaccurate, broken, or missing?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Improvement
+      description: Describe what should be added, clarified, or fixed.
+    validations:
+      required: true
+
+  - type: input
+    id: file
+    attributes:
+      label: Relevant File(s)
+      description: Path to the file(s) that should be updated.
+      placeholder: "e.g. CONTRIBUTING.md, TRD.md"
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Result
+      description: What a reader or contributor should be able to understand or do after this update.
+    validations:
+      required: true

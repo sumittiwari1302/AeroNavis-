@@ -1,0 +1,61 @@
+name: Research Task
+description: Propose or track a technical investigation, benchmark, dataset analysis, or feasibility study.
+title: "[Research]: "
+labels: ["type: research"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for research, benchmarking, and validation tasks (for example, routing engine comparison, TCN evaluation, or Google 3D feasibility).
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Research Question
+      description: What specific technical question or hypothesis needs to be answered?
+    validations:
+      required: true
+
+  - type: textarea
+    id: background
+    attributes:
+      label: Background
+      description: Why this investigation is needed and what prior context exists.
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What is in scope and out of scope (devices, regions, datasets, engines, or constraints).
+    validations:
+      required: true
+
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources to Investigate
+      description: Papers, SDK docs, datasets (with license status), or tools to evaluate.
+
+  - type: textarea
+    id: findings
+    attributes:
+      label: Expected Findings
+      description: What artifacts or decision outputs this task should produce (e.g., benchmark table, latency report, recommendation).
+    validations:
+      required: true
+
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation Criteria
+      description: How results will be verified (e.g., paired comparison, confidence intervals, `SM-*` or `NFR-*` gates).
+    validations:
+      required: true
+
+  - type: textarea
+    id: docs
+    attributes:
+      label: Related Technical Documents
+      description: Reference relevant specs (e.g., `RESEARCH_FEASIBILITY_RISKS.md`, `TECH_STACK_DECISION_MATRIX.md`, `TRD.md`).
