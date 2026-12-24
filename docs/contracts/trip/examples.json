@@ -1,0 +1,32 @@
+{
+  "commands": [
+    {"command":"Browse","trip_id":"T1","request_id":"open","pin":{"region_id":"pilot","version":"v1"},"permission":"DENIED","location_enabled":true},
+    {"command":"ManualPreview","trip_id":"T1","request_id":"P","pin":{"region_id":"pilot","version":"v1"},"permission":"DENIED","location_enabled":true,"planned_start":[77.235,28.610],"destination":[77.245,28.610]},
+    {"command":"Start","trip_id":"T1","request_id":"ask","pin":{"region_id":"pilot","version":"v1"},"permission":"DENIED","location_enabled":true,"preview_request_id":"P"},
+    {"command":"Start","trip_id":"T1","request_id":"begin","pin":{"region_id":"pilot","version":"v1"},"permission":"PRECISE","location_enabled":true,"preview_request_id":"P"},
+    {"command":"Reroute","trip_id":"T1","request_id":"A","pin":{"region_id":"pilot","version":"v1"},"permission":"PRECISE","location_enabled":true,"live_start":[77.236,28.611],"timestamp_ns":82000000000,"destination":[77.245,28.610]},
+    {"command":"Reroute","trip_id":"T1","request_id":"B","pin":{"region_id":"pilot","version":"v1"},"permission":"PRECISE","location_enabled":true,"live_start":[77.237,28.612],"timestamp_ns":88000000000,"destination":[77.245,28.610]},
+    {"command":"Cancel","trip_id":"T1","request_id":"cancelA","pin":{"region_id":"pilot","version":"v1"},"permission":"PRECISE","location_enabled":true,"target_request_id":"A"},
+    {"command":"Stop","trip_id":"T1","request_id":"end","pin":{"region_id":"pilot","version":"v1"},"permission":"PRECISE","location_enabled":true},
+    {"command":"Restore","trip_id":"T2","request_id":"restore","pin":null,"permission":"UNKNOWN","location_enabled":false}
+  ],
+  "route_requests": [
+    {"trip_id":"T1","request_id":"P","pin":{"region_id":"pilot","version":"v1"},"permission":"DENIED","location_enabled":true,"profile":"CAR","purpose":"PREVIEW","origin":[77.235,28.610],"destination":[77.245,28.610]},
+    {"trip_id":"T1","request_id":"L","pin":{"region_id":"pilot","version":"v1"},"permission":"PRECISE","location_enabled":true,"profile":"CAR","purpose":"LIVE_START","origin":[77.234,28.609],"timestamp_ns":50000000000,"destination":[77.245,28.610]},
+    {"trip_id":"T1","request_id":"A","pin":{"region_id":"pilot","version":"v1"},"permission":"PRECISE","location_enabled":true,"profile":"CAR","purpose":"REROUTE","origin":[77.236,28.611],"timestamp_ns":82000000000,"destination":[77.245,28.610]},
+    {"trip_id":"T1","request_id":"B","pin":{"region_id":"pilot","version":"v1"},"permission":"PRECISE","location_enabled":true,"profile":"CAR","purpose":"REROUTE","origin":[77.237,28.612],"timestamp_ns":88000000000,"destination":[77.245,28.610]}
+  ],
+  "results": [
+    {"trip_id":"T1","request_id":"P","pin":{"region_id":"pilot","version":"v1"},"status":"OK","geometry_ref":"T1/P/pilot/v1","distance_m":1200,"maneuvers":[{"sequence":0,"action":"LEFT","at_m":400},{"sequence":1,"action":"ARRIVE","at_m":1200}]},
+    {"trip_id":"T1","request_id":"L","pin":{"region_id":"pilot","version":"v1"},"status":"OK","geometry_ref":"T1/L/pilot/v1","distance_m":1350,"maneuvers":[{"sequence":0,"action":"RIGHT","at_m":200},{"sequence":1,"action":"ARRIVE","at_m":1350}]},
+    {"trip_id":"T1","request_id":"B","pin":{"region_id":"pilot","version":"v1"},"status":"OK","geometry_ref":"T1/B/pilot/v1","distance_m":980,"maneuvers":[{"sequence":0,"action":"LEFT","at_m":400},{"sequence":1,"action":"ARRIVE","at_m":980}]},
+    {"trip_id":"T1","request_id":"A","pin":{"region_id":"pilot","version":"v1"},"status":"OK","geometry_ref":"T1/A/pilot/v1","distance_m":1100,"maneuvers":[{"sequence":0,"action":"RIGHT","at_m":300},{"sequence":1,"action":"ARRIVE","at_m":1100}]}
+  ],
+  "alternative_results": [
+    {"trip_id":"T1","request_id":"P","pin":{"region_id":"pilot","version":"v1"},"status":"OUTSIDE_COVERAGE","first_uncovered_point":[77.260,28.625]},
+    {"trip_id":"T1","request_id":"P","pin":{"region_id":"pilot","version":"v1"},"status":"NO_PATH"},
+    {"trip_id":"T1","request_id":"A","pin":{"region_id":"pilot","version":"v1"},"status":"CANCELLED"},
+    {"trip_id":"T1","request_id":"B","pin":{"region_id":"pilot","version":"v1"},"status":"REGION_MISSING"},
+    {"trip_id":"T1","request_id":"P","pin":{"region_id":"pilot","version":"v1"},"status":"UNSUPPORTED_DEVICE","capability":"local_car_router"}
+  ]
+}
