@@ -2,12 +2,12 @@
 
 > **Status:** AeroNavis is currently in **M0 (Pilot decisions and shared contracts)**. Application directories (`android/`, `ml/`, `datasets/`, `tools/`) will be created as M0/M1 issues are implemented. Do not create empty placeholder folders ahead of implementation.
 
-## 1. Current Root Layout (Documentation & Governance)
+## 1. Current Root & Docs Layout
 
-- **Specifications (root)**: `PRD.md`, `TRD.md`, `SYSTEM_DESIGN.md`, `APP_FLOW.md`, `BACKEND_DATABASE_SCHEMA.md`, `IMPLEMENTATION_PLAN.md`, `RESEARCH_FEASIBILITY_RISKS.md`, `TECH_STACK_DECISION_MATRIX.md`, `REQUIREMENT_TRACEABILITY_MATRIX.md`, `UI_UX_DESIGN_BRIEF.md`, `DOCUMENTATION_INDEX.md`.
-  - Kept at root to preserve existing links in all 70 GitHub issues and `scheduled-quality-checks.yml`.
-- **Open-Source Governance**: `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `LICENSE`.
-- **Guides**: `docs/DEVELOPMENT_QUALITY_GUIDE.md`, `docs/REPOSITORY_STRUCTURE.md`.
+- **Open-Source Governance (root)**: `README.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `SUPPORT.md`, `LICENSE`.
+- **Specifications & Guides (`docs/`)**:
+  - `PRD.md`, `TRD.md`, `SYSTEM_DESIGN.md`, `APP_FLOW.md`, `BACKEND_DATABASE_SCHEMA.md`, `IMPLEMENTATION_PLAN.md`, `RESEARCH_FEASIBILITY_RISKS.md`, `TECH_STACK_DECISION_MATRIX.md`, `REQUIREMENT_TRACEABILITY_MATRIX.md`, `UI_UX_DESIGN_BRIEF.md`, `DOCUMENTATION_INDEX.md`
+  - `DEVELOPMENT_QUALITY_GUIDE.md`, `REPOSITORY_STRUCTURE.md`
 - **Automation & Hygiene**: `.github/`, `.coderabbit.yaml`, `.gitignore`, `.editorconfig`.
 
 ## 2. Target Implementation Layout (To Be Created During M1+)

@@ -13,4 +13,4 @@ Offline-first Android car navigation app (Kotlin, Jetpack Compose, Material 3, R
 - `core/ui/` — Shared Compose theme, WCAG 2.2 AA components, and uncertainty overlays (`@rudraabhishek-collab`)
 - `feature/` — Feature screens (Home, Region Manager, Preview, Setup, Driving, Diagnostics, Summary) (`@rudraabhishek-collab`)
 
-See [TRD.md](../TRD.md), [SYSTEM_DESIGN.md](../SYSTEM_DESIGN.md), [UI_UX_DESIGN_BRIEF.md](../UI_UX_DESIGN_BRIEF.md), and [docs/REPOSITORY_STRUCTURE.md](../docs/REPOSITORY_STRUCTURE.md).
+See [docs/TRD.md](../docs/TRD.md), [docs/SYSTEM_DESIGN.md](../docs/SYSTEM_DESIGN.md), [docs/UI_UX_DESIGN_BRIEF.md](../docs/UI_UX_DESIGN_BRIEF.md), and [docs/REPOSITORY_STRUCTURE.md](../docs/REPOSITORY_STRUCTURE.md).

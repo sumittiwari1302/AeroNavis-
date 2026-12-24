@@ -4,7 +4,7 @@
 
 Welcome to **AeroNavis** — an offline-first, AI-assisted Android car navigation project designed to improve positioning reliability when satellite (GNSS/GPS) signals degrade or become unavailable (for example, beneath flyovers or inside tunnels).
 
-AeroNavis is currently in its **planning and architecture stage (Revision 2 — documentation only)**. Application code, model training pipelines, and automated test suites are being prepared according to the specifications in [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md).
+AeroNavis is currently in its **planning and architecture stage (Revision 2 — documentation only)**. Application code, model training pipelines, and automated test suites are being prepared according to the specifications in [docs/DOCUMENTATION_INDEX.md](docs/DOCUMENTATION_INDEX.md).
 
 Why your contributions matter:
 - Reliable offline navigation and honest uncertainty reporting require careful engineering across mobile, sensor fusion, mapping, machine learning, and documentation.
@@ -33,8 +33,8 @@ You do not need to understand the entire repository before contributing. Choose 
 
 Before writing code or opening a pull request:
 
-1. Read [README.md](README.md) and [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md).
-2. Read the specification relevant to your area (for example, [PRD.md](PRD.md), [TRD.md](TRD.md), [SYSTEM_DESIGN.md](SYSTEM_DESIGN.md), [UI_UX_DESIGN_BRIEF.md](UI_UX_DESIGN_BRIEF.md), or [RESEARCH_FEASIBILITY_RISKS.md](RESEARCH_FEASIBILITY_RISKS.md)).
+1. Read [README.md](README.md) and [docs/DOCUMENTATION_INDEX.md](docs/DOCUMENTATION_INDEX.md).
+2. Read the specification relevant to your area (for example, [docs/PRD.md](docs/PRD.md), [docs/TRD.md](docs/TRD.md), [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md), [docs/UI_UX_DESIGN_BRIEF.md](docs/UI_UX_DESIGN_BRIEF.md), or [docs/RESEARCH_FEASIBILITY_RISKS.md](docs/RESEARCH_FEASIBILITY_RISKS.md)).
 3. Search existing GitHub Issues and Pull Requests to make sure the work is not already in progress.
 4. Read the full issue description and any linked requirements (such as `FR-*`, `NFR-*`, `SM-*`, or `WEB-*` IDs).
 5. Ask questions in the issue comments if any requirement or acceptance criterion is unclear.
@@ -43,7 +43,7 @@ Before writing code or opening a pull request:
 ### Types of Tasks
 
 - **Bug**: Unexpected behavior, crash, incorrect calculation, or specification mismatch.
-- **Feature**: New user-facing capability or module implementation aligned with [PRD.md](PRD.md) and [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+- **Feature**: New user-facing capability or module implementation aligned with [docs/PRD.md](docs/PRD.md) and [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
 - **Documentation**: Improving guides, architecture docs, comments, or fixing broken links.
 - **Research**: Feasibility studies, engine benchmarks, dataset analysis, or model comparisons (documented without unsupported accuracy claims).
 - **Refactoring**: Improving internal structure or readability without changing external behavior.
@@ -82,13 +82,13 @@ See [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md) for how module 
 
 - **Git** and a GitHub account.
 - **Android / Kotlin** *(pending initial Android project commit)*:
-  - Target minimum SDK proposed in [PRD.md](PRD.md): Android API 29.
+  - Target minimum SDK proposed in [docs/PRD.md](docs/PRD.md): Android API 29.
   - Planned stack: Kotlin, Jetpack Compose, Material 3, Coroutines, MVVM, Room, MapLibre Native.
   - **Setup, build, and test commands:** *MAINTAINER ACTION REQUIRED — add exact `./gradlew` commands once the Android project is initialized.*
 - **Python / AI/ML** *(pending initial ML workspace commit)*:
   - Planned stack: Python, PyTorch, LiteRT (CPU float & INT8 export/benchmarking).
   - **Setup, environment, and test commands:** *MAINTAINER ACTION REQUIRED — add Python version, dependency manifest (`pyproject.toml` / `requirements.txt`), and test/evaluation commands once committed.*
-- **Offline Mapping & Routing** *(engine selection open in [TECH_STACK_DECISION_MATRIX.md](TECH_STACK_DECISION_MATRIX.md))*:
+- **Offline Mapping & Routing** *(engine selection open in [docs/TECH_STACK_DECISION_MATRIX.md](docs/TECH_STACK_DECISION_MATRIX.md))*:
   - Evaluating pinned GraphHopper reader vs. native engine (e.g., Valhalla) with prebuilt regional OSM packs.
   - **Pack build and fixture test commands:** *MAINTAINER ACTION REQUIRED — add once the engine and pack scripts are committed.*
 - **Backend / Static Web** *(planned / future scope)*:
@@ -172,18 +172,18 @@ Keep pull requests **focused, small, and easy to review**:
 
 Run and report only the checks relevant to your change:
 
-- **Android**: Build validation, unit tests, and relevant UI/integration or blocked-network checks. Retain release-build device results alongside automated checks where applicable (see [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)).
-- **AI/ML**: Data validation, split/leakage checks, reproducibility details, evaluation metrics (median, p95, RMSE, 95% confidence intervals per [RESEARCH_FEASIBILITY_RISKS.md](RESEARCH_FEASIBILITY_RISKS.md)), model input/output compatibility, and latency/size reporting (`NFR-002`: p95 ≤ 15 ms).
+- **Android**: Build validation, unit tests, and relevant UI/integration or blocked-network checks. Retain release-build device results alongside automated checks where applicable (see [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).
+- **AI/ML**: Data validation, split/leakage checks, reproducibility details, evaluation metrics (median, p95, RMSE, 95% confidence intervals per [docs/RESEARCH_FEASIBILITY_RISKS.md](docs/RESEARCH_FEASIBILITY_RISKS.md)), model input/output compatibility, and latency/size reporting (`NFR-002`: p95 ≤ 15 ms).
 - **Navigation & Sensors**: Sensor rate/timestamp ordering, coordinate frame and covariance checks, filter tests, and GNSS outage/recovery replay tests.
-- **Backend / Web**: API/schema validation, input validation, privacy/consent checks, and accessibility/responsive checks ([UI_UX_DESIGN_BRIEF.md](UI_UX_DESIGN_BRIEF.md)).
+- **Backend / Web**: API/schema validation, input validation, privacy/consent checks, and accessibility/responsive checks ([docs/UI_UX_DESIGN_BRIEF.md](docs/UI_UX_DESIGN_BRIEF.md)).
 - **Documentation**: Valid Markdown formatting, accurate setup instructions, and working internal links.
 
 ---
 
 ## 11. Code Quality Standards
 
-- **Readability & Naming**: Use clear, domain-accurate names (for example, explicit units like `_ms`, `_m`, `_rad` or documented conventions from [TRD.md](TRD.md)).
-- **Modularity**: Keep functions focused and separate UI, estimator, routing, and storage responsibilities ([SYSTEM_DESIGN.md](SYSTEM_DESIGN.md)).
+- **Readability & Naming**: Use clear, domain-accurate names (for example, explicit units like `_ms`, `_m`, `_rad` or documented conventions from [docs/TRD.md](docs/TRD.md)).
+- **Modularity**: Keep functions focused and separate UI, estimator, routing, and storage responsibilities ([docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md)).
 - **Error Handling & Fail-Closed Behavior**: Never silently ignore invalid timestamps, non-finite states, corrupt packs, or missing permissions. Fail closed on non-finite estimator states.
 - **Comments & Documentation**: Document *why* non-obvious decisions, coordinate transforms, or thresholds exist; keep existing docstrings/comments intact.
 - **Security & Privacy**: Never log or persist sensitive coordinates, credentials, or unconsented telemetry.
@@ -197,7 +197,7 @@ Contributors working on datasets, training, or on-device models must follow thes
 - **Dataset Licensing & Attribution**: Document the exact dataset source, license, and usage terms. Never upload restricted or unlicensed datasets.
 - **No Large Raw Datasets or Secrets**: Never commit large raw datasets, private recordings, or API credentials to Git.
 - **Reproducibility**: Document training configurations, random seeds, software versions, and preprocessing steps.
-- **Strict Data Separation**: Split datasets by drive, driver, route, and device *before* windowing ([RESEARCH_FEASIBILITY_RISKS.md](RESEARCH_FEASIBILITY_RISKS.md)). Keep calibration and final held-out evaluation strictly separate.
+- **Strict Data Separation**: Split datasets by drive, driver, route, and device *before* windowing ([docs/RESEARCH_FEASIBILITY_RISKS.md](docs/RESEARCH_FEASIBILITY_RISKS.md)). Keep calibration and final held-out evaluation strictly separate.
 - **Honest Reporting**: Do not make unsupported accuracy claims. Report paired comparisons against the frozen baseline, including failed conditions and device tiers.
 - **On-Device Compatibility**: Report model input/output schemas, model size, initialization cost, and p95 latency for both float and quantized (INT8) LiteRT exports.
 - **Model Artifacts**: Only commit or host trained model files according to project policy and maintainer approval.
@@ -209,9 +209,9 @@ Contributors working on datasets, training, or on-device models must follow thes
 AeroNavis handles location and motion data, and drivers may rely on clear uncertainty feedback:
 
 - **Never commit real user location recordings, personally identifiable data, device identifiers, API keys, or private credentials** to the repository, issues, or PRs.
-- **Never attach identifiable raw drives to public GitHub issues** ([IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)).
-- **Never describe location traces as anonymous.** Research recordings require separate informed consent, encrypted local storage, named access, a defined deletion date, and explicit export ([BACKEND_DATABASE_SCHEMA.md](BACKEND_DATABASE_SCHEMA.md)).
-- **No unsupported safety or accuracy claims**: Never claim guaranteed position, lane, floor, or tunnel exit accuracy, and never suppress uncertainty or pause behavior outside validated conditions ([PRD.md](PRD.md)).
+- **Never attach identifiable raw drives to public GitHub issues** ([docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).
+- **Never describe location traces as anonymous.** Research recordings require separate informed consent, encrypted local storage, named access, a defined deletion date, and explicit export ([docs/BACKEND_DATABASE_SCHEMA.md](docs/BACKEND_DATABASE_SCHEMA.md)).
+- **No unsupported safety or accuracy claims**: Never claim guaranteed position, lane, floor, or tunnel exit accuracy, and never suppress uncertainty or pause behavior outside validated conditions ([docs/PRD.md](docs/PRD.md)).
 
 ---
 
@@ -221,7 +221,7 @@ Documentation improvements are one of the best ways to make your first contribut
 - Clarifying [README.md](README.md) or setup instructions.
 - Fixing broken links or typos across planning docs.
 - Improving architecture explanations, troubleshooting notes, or research references.
-- Ensuring documentation stays consistent with [REQUIREMENT_TRACEABILITY_MATRIX.md](REQUIREMENT_TRACEABILITY_MATRIX.md).
+- Ensuring documentation stays consistent with [docs/REQUIREMENT_TRACEABILITY_MATRIX.md](docs/REQUIREMENT_TRACEABILITY_MATRIX.md).
 
 ---
 
@@ -230,7 +230,7 @@ Documentation improvements are one of the best ways to make your first contribut
 - **Reviewers**: Contributions are reviewed by the core maintainers (**Sumit Tiwari** `@sumittiwari1302`, **Khushi Shah** `@shahkhushi0307`, and **Rudra Vashishth**) or designated module owners.
 - **Requirements**:
   - **No direct pushes to `main` are permitted for anyone** (including maintainers/admins). All work lands on `develop` via pull request first, and `main` is updated only via reviewed pull requests from `develop`.
-  - At least one peer review approval is required before merging into `develop` or `main` ([IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)).
+  - At least one peer review approval is required before merging into `develop` or `main` ([docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)).
   - Link each change to a requirement/issue and relevant test evidence.
   - All applicable automated checks must pass, and any requested changes must be resolved.
 - **Merge Authority**: Maintainers hold merge authority to `develop` and `main` (via pull requests only).
@@ -241,7 +241,7 @@ Documentation improvements are one of the best ways to make your first contribut
 ## 16. Community Support
 
 If you have questions, need help setting up, or want to discuss an idea:
-- Check existing GitHub Issues and [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md) first.
+- Check existing GitHub Issues and [docs/DOCUMENTATION_INDEX.md](docs/DOCUMENTATION_INDEX.md) first.
 - Open a comment on the relevant GitHub Issue, or use GitHub Discussions once enabled by maintainers.
 - See [SUPPORT.md](SUPPORT.md) for more details.
 

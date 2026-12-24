@@ -17,23 +17,23 @@ AeroNavis is designed to let drivers download a region before leaving mobile cov
 - **Optional AI/ML**: PyTorch TCN experiments and LiteRT (CPU float & INT8) inference if promoted by validation gates
 - **Offline Mapping & Routing**: MapLibre Native with prebuilt regional OpenStreetMap-derived packs (routing engine selection open between pinned GraphHopper reader and native engine such as Valhalla)
 
-For the full reading order and technical specifications, see [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md).
+For the full reading order and technical specifications, see [docs/DOCUMENTATION_INDEX.md](docs/DOCUMENTATION_INDEX.md).
 
 ---
 
 ## Documentation
 
-- [Planning Guide & Reading Order](DOCUMENTATION_INDEX.md)
-- [Product Requirements (PRD)](PRD.md)
-- [Technical Requirements (TRD)](TRD.md)
-- [System Design](SYSTEM_DESIGN.md)
-- [Evidence & Field Validation](RESEARCH_FEASIBILITY_RISKS.md)
-- [Technology Decision Matrix](TECH_STACK_DECISION_MATRIX.md)
-- [Offline Storage & Service Boundaries](BACKEND_DATABASE_SCHEMA.md)
-- [Driver Journeys](APP_FLOW.md)
-- [Android & Web Design Brief](UI_UX_DESIGN_BRIEF.md)
-- [Proposed Delivery Plan](IMPLEMENTATION_PLAN.md)
-- [Requirement Traceability Matrix](REQUIREMENT_TRACEABILITY_MATRIX.md)
+- [Planning Guide & Reading Order](docs/DOCUMENTATION_INDEX.md)
+- [Product Requirements (PRD)](docs/PRD.md)
+- [Technical Requirements (TRD)](docs/TRD.md)
+- [System Design](docs/SYSTEM_DESIGN.md)
+- [Evidence & Field Validation](docs/RESEARCH_FEASIBILITY_RISKS.md)
+- [Technology Decision Matrix](docs/TECH_STACK_DECISION_MATRIX.md)
+- [Offline Storage & Service Boundaries](docs/BACKEND_DATABASE_SCHEMA.md)
+- [Driver Journeys](docs/APP_FLOW.md)
+- [Android & Web Design Brief](docs/UI_UX_DESIGN_BRIEF.md)
+- [Proposed Delivery Plan](docs/IMPLEMENTATION_PLAN.md)
+- [Requirement Traceability Matrix](docs/REQUIREMENT_TRACEABILITY_MATRIX.md)
 
 ---
 

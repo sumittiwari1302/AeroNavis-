@@ -9,4 +9,4 @@ Optional PyTorch TCN motion-assistance experiments, held-out evaluation, and Lit
   - `scripts/` — Training, replay evaluation, and LiteRT export entry points
   - `tests/` — Unit tests using small synthetic fixtures only (no large datasets in Git)
 
-See [TRD.md](../TRD.md) §4, [RESEARCH_FEASIBILITY_RISKS.md](../RESEARCH_FEASIBILITY_RISKS.md), and [CONTRIBUTING.md](../CONTRIBUTING.md) §12.
+See [docs/TRD.md](../docs/TRD.md) §4, [docs/RESEARCH_FEASIBILITY_RISKS.md](../docs/RESEARCH_FEASIBILITY_RISKS.md), and [CONTRIBUTING.md](../CONTRIBUTING.md) §12.
