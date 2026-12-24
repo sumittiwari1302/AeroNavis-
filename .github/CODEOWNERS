@@ -18,16 +18,16 @@
 /SECURITY.md @sumittiwari1302 @shahkhushi0307
 /CODE_OF_CONDUCT.md @sumittiwari1302 @shahkhushi0307
 
-# Planned module paths (uncomment as each directory is created in M1+):
-# /android/app/              @rudraabhishek-collab
-# /android/core/ui/          @rudraabhishek-collab
-# /android/feature/          @rudraabhishek-collab
-# /android/core/maps/        @rudraabhishek-collab
-# /android/core/storage/     @rudraabhishek-collab
-# /android/core/sensors/     @sumittiwari1302
-# /android/core/fusion/      @sumittiwari1302
-# /android/core/navigation/  @sumittiwari1302
-# /ml/                       @shahkhushi0307
-# /datasets/                 @shahkhushi0307
-# /tools/                    @sumittiwari1302 @shahkhushi0307
-# /backend/                  @rudraabhishek-collab
+# Module paths
+/android/app/              @rudraabhishek-collab
+/android/core/ui/          @rudraabhishek-collab
+/android/feature/          @rudraabhishek-collab
+/android/core/maps/        @rudraabhishek-collab
+/android/core/storage/     @rudraabhishek-collab
+/android/core/sensors/     @sumittiwari1302
+/android/core/fusion/      @sumittiwari1302
+/android/core/navigation/  @sumittiwari1302
+/ml/                       @shahkhushi0307
+/datasets/                 @shahkhushi0307
+/tools/                    @sumittiwari1302 @shahkhushi0307
+# /backend/                @rudraabhishek-collab (deferred post-MVP)
