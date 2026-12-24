@@ -1,0 +1,23 @@
+{
+  "type": "Feature",
+  "id": "in-del-pragati-v1",
+  "properties": {
+    "name": "Pragati Maidan pilot envelope",
+    "status": "proposed",
+    "purpose": "offline pack evaluation",
+    "boundary": "inclusive"
+  },
+  "bbox": [77.220, 28.595, 77.265, 28.630],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [[
+      [77.220, 28.595],
+      [77.265, 28.595],
+      [77.265, 28.620],
+      [77.255, 28.620],
+      [77.255, 28.630],
+      [77.220, 28.630],
+      [77.220, 28.595]
+    ]]
+  }
+}
