@@ -1,0 +1,27 @@
+name: Scheduled Quality Checks
+
+on:
+  schedule:
+    - cron: "0 3 * * 1" # Weekly on Monday at 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repository-health:
+    name: Repository Health Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify required documentation files exist
+        run: |
+          for f in PRD.md TRD.md SYSTEM_DESIGN.md IMPLEMENTATION_PLAN.md DOCUMENTATION_INDEX.md; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Missing core document: $f"
+              exit 1
+            fi
+          done
+          echo "All core documentation files present."

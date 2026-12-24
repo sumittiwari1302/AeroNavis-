@@ -1,0 +1,54 @@
+name: Documentation Checks
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-yaml-and-markdown:
+    name: Validate YAML and Markdown
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate YAML syntax
+        run: |
+          python3 -c "
+          import glob, sys, yaml
+          files = glob.glob('.github/**/*.yml', recursive=True) + glob.glob('.github/**/*.yaml', recursive=True) + ['.coderabbit.yaml']
+          for f in files:
+              with open(f, 'r', encoding='utf-8') as fh:
+                  yaml.safe_load(fh)
+              print(f'Valid YAML: {f}')
+          "
+
+      - name: Check internal Markdown file links
+        run: |
+          python3 -c "
+          import glob, os, re, sys
+          errors = 0
+          for md in glob.glob('**/*.md', recursive=True):
+              with open(md, 'r', encoding='utf-8') as f:
+                  content = f.read()
+              for match in re.finditer(r'\[[^\]]+\]\(([^)#\s]+\.md)(?:#[^)]*)?\)', content):
+                  target = match.group(1)
+                  if target.startswith(('http://', 'https://', 'file://')):
+                      continue
+                  resolved = os.path.normpath(os.path.join(os.path.dirname(md), target))
+                  if not os.path.exists(resolved):
+                      print(f'::error file={md}::Broken internal link: {target}')
+                      errors += 1
+          if errors:
+              sys.exit(1)
+          print('All internal Markdown links are valid.')
+          "

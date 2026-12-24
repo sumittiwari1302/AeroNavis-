@@ -1,0 +1,31 @@
+name: PR Validation
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validate-pr-metadata:
+    name: Validate PR Metadata
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR title and description
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if [ -z "$PR_TITLE" ] || [ ${#PR_TITLE} -lt 5 ]; then
+            echo "::error::PR title must be at least 5 characters long."
+            exit 1
+          fi
+          if [ -z "$PR_BODY" ]; then
+            echo "::warning::PR description is empty. Please fill out the PR template."
+          fi
+          echo "PR metadata validation passed."
