@@ -1,79 +1,47 @@
-# Technical Requirements Document (TRD) — AeroNavis
+# AeroNavis | Technical requirements
 
-**Version:** 1.0  
-**Status:** Approved for Engineering Planning  
+These are proposed contracts for the [product requirements](PRD.md). Thresholds require validation before release.
 
----
+## 1. Android acquisition
 
-## 1. Technical Overview
+Use Kotlin, Compose and a user-started location foreground service during guidance. Request coarse and fine location together where required. Check precise permission and location services before starting from a visible activity. Declare the location service type, FOREGROUND_SERVICE and FOREGROUND_SERVICE_LOCATION as applicable. Provide a persistent notification with Stop, handle notification permission separately and stop on revocation. Avoid background location for this flow.
 
-This document specifies the hardware, software, sensor, AI/ML, sensor-fusion, mapping, storage, and performance requirements for **AeroNavis**. Every technology choice is backed by the [Tech Stack Decision Matrix](file:///Users/tiwarisumitmanoj/Aero/TECH_STACK_DECISION_MATRIX.md).
+Request accelerometer and gyroscope events at 10,000 μs intervals. Measure achieved rate, jitter, saturation and gaps. A 100 Hz request needs no high sampling rate permission. Observe GnssStatus, used-in-fix counts and signal distributions. Report IRNSS observations when present. Raw measurements, barometer and NavIC are optional.
 
-## 2. Recommended Technology Stack (Summary)
+Use SensorEvent.timestamp and Location.elapsedRealtimeNanos on the elapsed realtime clock. Keep acquisition and arrival times separately. Process in timestamp order with a bounded reorder buffer. Discard duplicates, reject stale samples and count losses. Apply delayed fixes at their measurement epoch with buffered replay or reject beyond the buffer. Reset history on reboot. Never integrate through a long gap as if acceleration stayed constant.
 
-| Layer | Selected Technology | MVP / Future |
-| :--- | :--- | :--- |
-| **Mobile OS & Language** | Android (API 29+), Kotlin 2.0+ | MVP |
-| **UI Framework** | Jetpack Compose + Material 3 | MVP |
-| **Architecture** | Clean Architecture + MVVM + Coroutines/Flow | MVP |
-| **Maps & Rendering** | MapLibre Native Android (`maplibre-compose`) | MVP |
-| **Offline Routing** | Embedded GraphHopper (`.osm.pbf`) | MVP |
-| **AI Training** | Python 3.11+, PyTorch | MVP |
-| **On-Device Inference** | Google AI Edge **LiteRT** (`CompiledModel` API, INT8) | MVP |
-| **Sensor Fusion** | Custom 15-State **ES-EKF** (Kotlin / C++ JNI) | MVP |
-| **Backend (Optional)** | FastAPI + PostgreSQL | Future (Post-MVP) |
+## 2. Alignment and propagation
 
-## 3. Android & Device Compatibility Requirements
+Define vehicle axes forward, left, up. Use a local east, north, up frame anchored at a trusted WGS84 fix. Convert via Earth-centred coordinates and transform covariance on origin changes. Keep angles in radians and distances in metres.
 
-- **Minimum SDK**: Android 10 (API Level 29) — mandatory support for raw GNSS measurements (`GnssMeasurement`).
-- **Target SDK**: Android 14/15 (API 34/35).
-- **Required Permissions**:
-  - `ACCESS_FINE_LOCATION` & `ACCESS_COARSE_LOCATION`
-  - `HIGH_SAMPLING_RATE_SENSORS` (required on Android 12+ for IMU sampling > 200 Hz without `SecurityException`).
-  - `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_LOCATION` (for continuous navigation).
+1. At rest, check variance over an initial five seconds. Estimate gyro bias and gravity direction. Reject movement. Gravity leaves yaw unresolved and accelerometer bias partly unobservable.
+2. Use known mount geometry or consistent straight acceleration and braking with reliable GNSS course and speed changes to resolve phone-to-car yaw. Verify direction, reverse motion and residuals. Do not enable car constraints on an unknown mount. Recheck after handling.
+3. Rotate corrected specific force into the navigation frame and add local gravity once. Integrate using measured time steps. Normalize the attitude quaternion. Propagate the covariance with discretized process noise covering measured sensor noise and bias walks.
+4. Nominal state contains position, velocity, unit quaternion and two three-axis biases. Error state contains five three-vectors including a small rotation. Inject corrections, reset attitude error with its covariance Jacobian and check symmetry and positive semidefiniteness. Fail closed on nonfinite state.
 
-## 4. Sensor & GNSS Requirements
+## 3. Updates and output
 
-- **Accelerometer (`Sensor.TYPE_ACCELEROMETER`)**: Minimum 100 Hz sampling rate.
-- **Gyroscope (`Sensor.TYPE_GYROSCOPE`)**: Minimum 100 Hz sampling rate.
-- **Barometer (`Sensor.TYPE_PRESSURE`)**: Optional; queried at 1–5 Hz if present.
-- **Time Synchronization**: All sensor events and location updates MUST be aligned using `SystemClock.elapsedRealtimeNanos()` (monotonic clock including deep sleep).
-- **GNSS & NavIC**:
-  - Primary: `LocationManager` + `GnssStatus.Callback` for satellite count, $C/N_0$, and constellation type.
-  - NavIC: Detected via `GnssStatus.CONSTELLATION_IRNSS` (L5/L1 bands on supported chipsets).
-  - Raw GNSS: `GnssMeasurementsEvent.Callback` used opportunistically where hardware supports it.
+For each fresh GNSS observation use available dimensions only. Convert reported uncertainty to a tested noise model with conservative floors. Android horizontal accuracy is a 68% radius estimate. It is neither a per-axis standard deviation nor a 95% bound. Gate innovation ν with νᵀS⁻¹ν against a preselected chi-square threshold for the observed dimension. Test correlated errors and consecutive rejections. Course near rest is unreliable.
 
-## 5. AI/ML & Dataset Requirements
+Use soft lateral and vertical zero-velocity constraints at the vehicle reference point, accounting for the phone offset and angular rate. Increase noise or skip on slip, rough roads, poorly modelled turns or mount changes. Do not infer zero forward speed from quiet IMU alone.
 
-- **Model Architecture**: Temporal Convolutional Network (TCN) with causal dilated 1D convolutions.
-  - *Input*: Sliding window of 200 samples (2.0 s @ 100 Hz) of 6-axis IMU data $(a_x, a_y, a_z, \omega_x, \omega_y, \omega_z)$ rotated to vehicle frame.
-  - *Output*: 2D horizontal velocity $(v_x, v_y)$ and aleatoric uncertainty $(\sigma_{vx}, \sigma_{vy})$.
-- **Why Not Pedestrian Datasets**: RoNIN, RIDI, and OxIOD capture human walking dynamics (step periodicity). They CANNOT be used to train Car or Two-Wheeler models.
-- **Training Data**: Custom smartphone-in-car dataset collected by the team using dual-phone or RTK-GNSS/reference logging, supplemented by KITTI/Oxford RobotCar for baseline kinematics research only.
-- **Deployment Pipeline**: PyTorch → ONNX / `ai-edge-torch` → LiteRT `.tflite` (INT8 Post-Training Quantization) → Android `assets/` → `CompiledModel` API (NPU/GPU/CPU fallback).
+For horizontal covariance P_EN, the Gaussian reference ellipse has squared Mahalanobis radius 5.991. A conservative enclosing circle uses r = √(5.991 × λmax(P_EN)) metres. Test empirical coverage after all corrections. Inflate for unmodelled error using calibration data only. Suppress numeric confidence outside validated conditions. Map uncertainty and multiple roads need separate ambiguity checks.
 
-## 6. Sensor-Fusion Requirements (ES-EKF)
+## 4. Optional learning experiment
 
-- **Filter Type**: 15-State Error-State Extended Kalman Filter (ES-EKF).
-- **State Vector ($\mathbf{x}$)**:
-  - Position $\mathbf{p} \in \mathbb{R}^3$ (local ENU frame)
-  - Velocity $\mathbf{v} \in \mathbb{R}^3$
-  - Orientation $\mathbf{q} \in SO(3)$ (unit quaternion)
-  - Accelerometer bias $\mathbf{b}_a \in \mathbb{R}^3$
-  - Gyroscope bias $\mathbf{b}_g \in \mathbb{R}^3$
-- **Updates**:
-  - GNSS position/velocity update (when `GNSS_QUALITY == GOOD` and Mahalanobis gating passes).
-  - Car Non-Holonomic Constraints (NHC): pseudo-measurement $v_y = 0, v_z = 0$ in vehicle body frame.
-  - TCN AI velocity update (only during `GNSS_QUALITY == OUTAGE` or `DEGRADED`, weighted by predicted $\sigma_v$).
+Start with causal 200 × 6 vehicle-frame windows at 100 Hz, only after validated resampling and alignment. Reject incomplete windows. Compare PyTorch TCN prediction of forward speed change and uncertainty against integration and a learned constraint-noise model. Constant speed is unobservable from acceleration alone. Anchor changes to a trusted initial speed and carry its uncertainty.
 
-## 7. Mapping & Offline Storage Requirements
+Overlapping windows and propagation share IMU noise. Do not inject outputs as independent velocity fixes. Evaluate a correlated process model or constraint weighting offline first. Compare exported LiteRT CPU float and representative-data INT8 runs on identical sequences. Use a dedicated worker, bounded queue and timeout. Missing model, delegate failure, late result or unsupported device must leave the validated baseline available.
 
-- **Vector Tiles**: MapLibre `OfflineStorage` tile pyramids or bundled `.mbtiles` (SQLite).
-- **Routing Graph**: Regional `.osm.pbf` compiled locally by GraphHopper into `graphhopper-cache/` in app internal storage.
-- **Storage Budget**: ~150–400 MB per metropolitan/state region (tiles + routing graph).
+## 5. Performance budgets
 
-## 8. Performance, Security & Privacy Requirements
+| Measure | Proposed acceptance on each supported tier |
+|---|---|
+| Cold launch, process absent, installed pack | p95 ≤ 1 s to usable controls and ≤ 2 s to labelled local map |
+| Local search and routing | p95 ≤ 250 ms for indexed search and ≤ 2 s for a 20 km urban route or reroute |
+| Normal guidance | ≥ 20 pose publications/s when inertial tracking is valid, ≥ 30 rendered frames/s while moving, p95 sample-to-display age ≤ 150 ms |
+| Optional TCN | p95 ≤ 15 ms per window including input preparation and output readback. Report initialization separately. |
 
-- **Inference Threading**: LiteRT `CompiledModel` creation, execution, and closure MUST run on a single dedicated background dispatcher.
-- **Privacy**: No continuous raw sensor or location data leaves the device. All local logs are stored in app-private `Context.filesDir`.
-- **Testing**: Unit tests for ES-EKF math (JUnit), instrumented tests for LiteRT latency, and field drive tests with open-sky GNSS ground truth + simulated outages.
+Use release builds, ≥ 50 cold starts and ≥ 50 queries of each kind per tier. Record device, OS, pack size, battery, ambient temperature and cache state. Report cold GNSS time to first accepted fix separately with and without assistance. Do not hide it behind splash screens. Trace main-thread stalls, memory peaks and dropped frames. Defer downloads, 3D and model warmup. Open indexes lazily and read visible tiles first.
+
+At severe thermal status drop 3D and inference, reduce rendering toward 15 FPS and recheck sensor timing. Pause guidance if the validated timing envelope fails. Resume only after sustained recovery and fresh alignment checks. Report degraded intervals separately.

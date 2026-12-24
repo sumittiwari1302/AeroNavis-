@@ -1,53 +1,32 @@
-# Application Flow Document — AeroNavis
+# AeroNavis | Driver journeys
 
-**Version:** 1.0  
-**Status:** Approved for Engineering Planning  
+## Prepare a region while parked
 
----
+1. Open directly to the local map or **Choose region**. Show coverage, version date, download size and space needed to install. No location request for browsing.
+2. Download over HTTPS or import a signed pack. Pause and resume interruptions. If storage or verification fails, keep the working version and explain how to retry.
+3. Confirm **Ready offline** only after checking roads, labels, local search and a sample route. Offer a test with network access disabled.
+4. Search by local place name or select a pin. Disambiguate duplicate names by locality. Show a preview with start, destination, distance and maneuvers. If the trip leaves coverage, identify the missing area. Never bridge a gap with a straight line.
+5. If approved and online, offer **Explore in 3D** while parked. Explain connectivity and provider use. Cancel or failure returns to the saved preview. Hide the action when unavailable by design.
 
-## 1. Complete Application Flow
+## Begin guidance
 
-```mermaid
-flowchart TD
-    Launch["App Launch & Splash"] --> Perm{"Location & Sensor Permissions?"}
-    Perm -->|Denied| PermErr["Permission Rationale & Limited Mode"]
-    Perm -->|Granted| Cap["Device Capability Check (IMU, GNSS, NavIC)"]
-    Cap -->|Missing Gyro/Accel| Unsup["Unsupported Device Screen"]
-    Cap -->|Supported| Home["Home Screen (Map + Offline Status)"]
-    Home --> OfflineMgr["Offline Map Manager"]
-    Home --> Calib["Pre-Drive Calibration (5s Stationary)"]
-    Calib --> Nav["Active Navigation (ES-EKF + GNSS)"]
-    Nav --> Outage{"GNSS Quality?"}
-    Outage -->|GOOD| GnssFuse["GNSS + IMU + NHC Fusion"]
-    Outage -->|DEGRADED / OUTAGE| AiFuse["TCN LiteRT + IMU + NHC Dead Reckoning"]
-    AiFuse --> Recov["GNSS Recovery & Smooth Innovation Blend"]
-    Recov --> GnssFuse
-    Nav --> End["End Session -> Session Summary"]
-```
+Request precise location on **Start guidance**. If denied, approximate or disabled, keep the preview and offer Settings on request. A manual pin cannot authorize live guidance. Wait for reliable fixes. If the gyro is missing, explain that satellite-only guidance will pause on signal loss.
 
-## 2. First-Time User & Permission Flow
+With the phone mounted, ask for five seconds at rest. Retry after movement. When satellite guidance starts, verify alignment automatically during suitable driving. No manual alignment task while moving. If the mount changes, suspend inertial assistance until rechecked while parked.
 
-- **User Action**: Launches AeroNavis for the first time.
-- **System Action**: Displays onboarding explaining offline-first AI dead reckoning → Requests `ACCESS_FINE_LOCATION` (and checks `HIGH_SAMPLING_RATE_SENSORS` in manifest).
-- **Failure / Denial**: If location is denied, AeroNavis enters a **Sensor-Only Diagnostic Mode** (shows live IMU/sensor health) and prompts the user to grant location in Settings before starting navigation.
+## Example journey through a tunnel
 
-## 3. Calibration Flow
+| Event | Driver sees | System action |
+|---|---|---|
+| Mobile data drops | Offline map ready | Continue normal local guidance with good fixes. |
+| Fixes become inconsistent | Weak satellite signal | Reject implausible jumps. Keep the current route. |
+| Fixes stop with validated tracking | Estimated position, time since reliable fix | Expand uncertainty and check every upcoming maneuver. |
+| Two exits become plausible or tracking expires | Position uncertain. Follow road signs. | Hide the live arrow, mark the last reliable point with age and pause directions. |
+| A reflected fix appears on a frontage road | Checking position | Keep rerouting suspended. |
+| Reliable fixes agree again | Guidance resumed or Route updated | Re-anchor if needed and recompute from the verified road. |
 
-- **User Action**: Mounts phone rigidly in Car mount, selects **Car Mode**, taps **Calibrate**.
-- **System Action**: Collects 5 seconds of stationary 100 Hz IMU data → Estimates initial gyroscope bias $\mathbf{b}_g$ and gravity vector $\mathbf{g}$ to align phone-to-vehicle pitch/roll.
-- **Failure**: If excessive motion is detected during the 5-second window, calibration restarts with a prompt: *"Keep vehicle stationary during calibration."*
+If network access returns first, the positioning state is unchanged. If sensors stall, heat limits tracking or permission is revoked, explain the specific reason and pause affected functions. After process death restore the plan only with permission and a valid pack. Require new position and mount checks.
 
-## 4. GNSS Outage & Recovery Flow
+## Finish
 
-```mermaid
-flowchart LR
-    A["GNSS GOOD"] -->|"Satellites < 4 or CN0 < 22 dB-Hz"| B["Flag OUTAGE"]
-    B --> C["Activate LiteRT TCN Velocity"]
-    C --> D["ES-EKF Propagates + TCN + NHC"]
-    D --> E["Expand Uncertainty Circle"]
-    E -->|"Valid GNSS Fix Returns"| F["Mahalanobis Innovation Gate"]
-    F -->|"Passes Gate"| G["Smooth Kalman Gain Blend"]
-    G --> A
-```
-
-- **Thermal / Battery Handling**: If Android `PowerManager.getCurrentThermalStatus()` reaches `THERMAL_STATUS_SEVERE`, AeroNavis reduces map FPS from 30 to 15 FPS and lowers TCN inference rate from 10 Hz to 5 Hz while keeping 100 Hz ES-EKF propagation intact.
+Stop from the notification or map. Cancel route jobs, unregister sensors and release the service. Show tracked distance, estimated portion, untracked time and outage duration. Distinguish save failure from trip completion. Offer Delete history. Never request feedback while driving.

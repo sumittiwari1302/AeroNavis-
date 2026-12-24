@@ -1,38 +1,23 @@
-# Implementation Plan — AeroNavis
+# AeroNavis | Proposed delivery plan
 
-**Version:** 1.0  
-**Status:** Approved for Engineering Planning  
-**Team:** Sumit Tiwari, Khushi Shah, Rudraabhishek Sharma (Provisional Allocation)  
+This document schedules future work. No phase is certified complete by writing a specification.
 
----
+| Phase | Work and dependency | Exit evidence |
+|---|---|---|
+| 0 | Agree on region, devices, reference equipment, map rights, privacy and validation thresholds. | Signed-off test protocol and data inventory. |
+| 1 | In parallel evaluate routing and rendering on constrained devices, capture timestamped sensor samples and define mount checks. | Reproducible offline search and route trial, sensor timing report and selected engine or documented blocker. |
+| 2 | Collect consented pilot drives, verify reference quality, split datasets and test stationary plus in-motion calibration. | Reproducible alignment and held-out trip list. |
+| 3 | Establish GNSS-only and inertial baselines, gating, road ambiguity and paused guidance. | Replay report including stops, false fixes and recovery failures. |
+| 4 | Integrate verified pack lifecycle, local maneuvers, rerouting, diagnostics and summary controls. | Blocked-network walkthrough after reboot including interrupted updates and missing coverage. |
+| 5 | Compare optional TCN with the frozen baseline. | Promote only on measured improvement. Document omission otherwise. |
+| 6 | Run independent field, heat, battery, startup, accessibility and privacy checks. | Supported-device table, measured outage horizons and regression report. Limit or pause unsupported guidance. |
+| 7 | Separately assess Google 3D terms, SDK, imagery coverage, network disclosure and costs. | Written approval plus fallback tests before enabling. Core release remains independent. |
+| 8 | Independently prepare public pages and policies. | Verified organization, contact details, domain, legal review and WEB-01 through WEB-07 evidence. |
 
-## 1. Development Strategy & MVP Boundaries
+## Proposed ownership
 
-AeroNavis will be built in **dependency-driven phases** by a 3-person team. The **MVP** focuses strictly on **Car Mode**, **100% offline-first on-device operation**, **15-State ES-EKF**, **LiteRT TCN velocity estimation**, and **MapLibre + GraphHopper**. Two-Wheeler Mode, VIO, InEKF, and the optional FastAPI backend are **deferred to Post-MVP**.
+Sumit Tiwari leads calibration, estimation, reference instrumentation and recovery tests. Khushi Shah leads dataset integrity, modelling and held-out evaluation. Rudraabhishek Sharma leads Android, offline mapping, storage, performance and web readiness. Assign an accountable policy reviewer and domain owner before publication.
 
-## 2. Provisional Team Workstreams
+## Review and rollback
 
-| Member | Primary Workstream (Provisional) | Secondary Responsibilities |
-| :--- | :--- | :--- |
-| **Sumit Tiwari** | Navigation Math & Sensor Fusion (ES-EKF, NHC, Calibration) | GNSS Quality Monitor, Field Testing |
-| **Khushi Shah** | AI/ML & Dataset Pipeline (Custom Car Data, PyTorch TCN, LiteRT INT8) | Model Evaluation, Quantization |
-| **Rudraabhishek Sharma** | Android App, UI/UX & Mapping (Compose, MapLibre, GraphHopper, Room) | Sensor Acquisition, CI/CD |
-
-## 3. Dependency-Driven Phases
-
-1. **Phase 0 — Research & Planning (Complete)**: Finalize all 11 blueprint documents.
-2. **Phase 1 — Android Skeleton & Sensor Logger**: Project setup, permissions, `SensorManager` (100 Hz) + `GnssStatus` logger.
-3. **Phase 2 — Custom Car Dataset Collection**: Collect 10+ hours of smartphone-in-car IMU + open-sky GNSS data across urban, highway, and simulated-outage drives.
-4. **Phase 3 — Calibration & Preprocessing**: Implement 5-second stationary calibration and `elapsedRealtimeNanos()` alignment.
-5. **Phase 4 — Baseline ES-EKF + Car NHC**: Implement 15-state ES-EKF in Kotlin/JNI and validate against open-sky GNSS.
-6. **Phase 5 — Controlled Outage Simulation**: Mask GNSS in software for 30s/60s/120s intervals to measure pure IMU+NHC drift.
-7. **Phase 6 — AI TCN Training & LiteRT Export**: Train PyTorch TCN on custom car dataset, quantize to INT8, verify < 15 ms latency via `CompiledModel`.
-8. **Phase 7 — Fusion Integration & Confidence UI**: Connect TCN velocity output to ES-EKF during outages; render uncertainty circle.
-9. **Phase 8 — Offline Maps & GraphHopper Routing**: Integrate `maplibre-compose` + `.mbtiles` + GraphHopper `.osm.pbf`.
-10. **Phase 9 — Field Testing & MVP Release**: Real tunnel/underpass drive tests, thermal/battery profiling, MVP v1.0 tag.
-
-## 4. GitHub Repository & Issue Workflow
-
-- **Branching**: `main` (protected) ← `develop` ← `feature/<issue-id>-<short-name>`.
-- **Labels**: `epic`, `android`, `ai-ml`, `sensor-fusion`, `mapping`, `mvp`, `post-mvp`, `bug`, `field-test`.
-- **Definition of Done**: Code reviewed by 1 peer, unit tests passing, zero lint errors, verified on physical Android device.
+Keep main protected. Link each change to a requirement and test fixture, require a peer review, and retain release-build device results alongside automated checks. Record app, model, pack, graph and test versions. Never attach identifiable raw drives to public issues. A failed update keeps the last verified region. A failed model returns to baseline. A failed positioning gate disables affected guidance and preserves manual planning.

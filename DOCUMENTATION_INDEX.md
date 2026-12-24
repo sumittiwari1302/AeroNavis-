@@ -1,19 +1,24 @@
-# Documentation Index — AeroNavis
+# AeroNavis | Planning guide
 
-**Version:** 1.0  
-**Workspace:** `/Users/tiwarisumitmanoj/Aero`  
+Revision 2 · Documentation only · Performance and accuracy targets await testing
 
-Welcome to the **AeroNavis** engineering blueprint. This documentation package defines the complete product, architecture, AI/ML pipeline, sensor-fusion mathematics, UI/UX, and implementation roadmap for a 3-person team.
+## Product promise under evaluation
 
-## Recommended Reading Order
+Drivers who prepare a region can search and route without internet access. When satellite positioning becomes unreliable, the app should indicate uncertainty and pause before giving unsupported directions.
 
-1. **[PRD.md](file:///Users/tiwarisumitmanoj/Aero/PRD.md)** — Start here to understand *what* AeroNavis is, user personas, MVP vs. Post-MVP scope, and functional requirements (`FR-001`–`FR-021`).
-2. **[RESEARCH_FEASIBILITY_RISKS.md](file:///Users/tiwarisumitmanoj/Aero/RESEARCH_FEASIBILITY_RISKS.md)** — Understand *why* certain technologies were selected or deferred (e.g., why pedestrian datasets fail for cars, why VIO/LoRA are deferred).
-3. **[TECH_STACK_DECISION_MATRIX.md](file:///Users/tiwarisumitmanoj/Aero/TECH_STACK_DECISION_MATRIX.md)** — Review the exact technology choices and trade-offs.
-4. **[TRD.md](file:///Users/tiwarisumitmanoj/Aero/TRD.md)** — Detailed technical specifications for Android, sensors, LiteRT, ES-EKF, and GraphHopper.
-5. **[SYSTEM_DESIGN.md](file:///Users/tiwarisumitmanoj/Aero/SYSTEM_DESIGN.md)** — Component architecture, data flows, and Mermaid diagrams.
-6. **[BACKEND_DATABASE_SCHEMA.md](file:///Users/tiwarisumitmanoj/Aero/BACKEND_DATABASE_SCHEMA.md)** — Explains the zero-backend MVP, local Room schema, and optional Post-MVP FastAPI/PostgreSQL design.
-7. **[APP_FLOW.md](file:///Users/tiwarisumitmanoj/Aero/APP_FLOW.md)** — End-to-end user and system flows, including GNSS outage and recovery.
-8. **[UI_UX_DESIGN_BRIEF.md](file:///Users/tiwarisumitmanoj/Aero/UI_UX_DESIGN_BRIEF.md)** — Light-themed UI specifications, color tokens, and honest uncertainty visualization.
-9. **[IMPLEMENTATION_PLAN.md](file:///Users/tiwarisumitmanoj/Aero/IMPLEMENTATION_PLAN.md)** — Dependency-driven phases, provisional team workstreams, and GitHub workflow.
-10. **[REQUIREMENT_TRACEABILITY_MATRIX.md](file:///Users/tiwarisumitmanoj/Aero/REQUIREMENT_TRACEABILITY_MATRIX.md)** — Cross-document mapping from PRD requirements to validation tests.
+## Reading order
+
+1. [Product requirements](PRD.md) define users, scope and connectivity scenarios.
+2. [Evidence and field validation](RESEARCH_FEASIBILITY_RISKS.md) distinguishes research findings from proposed accuracy targets.
+3. [Technology decisions](TECH_STACK_DECISION_MATRIX.md) identifies open choices, especially offline routing.
+4. [Technical requirements](TRD.md) specifies sensor timing, estimation and performance budgets.
+5. [System design](SYSTEM_DESIGN.md) defines guidance decisions and conditions for Google 3D.
+6. [Storage and service boundaries](BACKEND_DATABASE_SCHEMA.md) covers pack integrity, local records and retention.
+7. [Driver journeys](APP_FLOW.md) shows setup, signal loss, recovery and trip completion.
+8. [Android and web design](UI_UX_DESIGN_BRIEF.md) includes public page copy, policy drafts and release checks.
+9. [Delivery plan](IMPLEMENTATION_PLAN.md) orders work by dependency and evidence.
+10. [Traceability matrix](REQUIREMENT_TRACEABILITY_MATRIX.md) connects release decisions to tests.
+
+## Decisions still open
+
+Choose a pilot region, supported phones, offline routing engine and reference system before claiming accuracy. Confirm imagery rights before offering Google 3D. Confirm the domain, legal operator, support channels and actual data practices before publishing the website. No deployment or measured results are implied.

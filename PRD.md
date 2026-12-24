@@ -1,135 +1,55 @@
-# Product Requirements Document (PRD) — AeroNavis
+# AeroNavis | Product requirements
 
-**Version:** 1.0  
-**Status:** Approved for Engineering Planning  
-**Team:** Sumit Tiwari, Khushi Shah, Rudraabhishek Sharma  
+Revision 2 · Proposed for validation · Android phones · Mounted cars
 
----
+Team members are Sumit Tiwari, Khushi Shah and Rudraabhishek Sharma.
 
-## 1. Document Overview
+## What a driver should be able to rely on
 
-This Product Requirements Document (PRD) defines the product vision, user needs, functional requirements (`FR-*`), non-functional requirements (`NFR-*`), scope boundaries, and release priorities for **AeroNavis**. All requirements are aligned with the [Technical Requirements Document](file:///Users/tiwarisumitmanoj/Aero/TRD.md) and [System Design Document](file:///Users/tiwarisumitmanoj/Aero/SYSTEM_DESIGN.md).
+Download a region before leaving coverage. Find a destination, calculate a car route and follow turns without mobile data. If satellite fixes become unreliable, show how much of the route can still be trusted. Pause directions before guessing which exit the driver took.
 
-## 2. Product Vision
+The primary user is a commuter passing beneath flyovers. A highway driver crossing a tunnel needs the same behavior over longer distances. Neither a downloaded map nor satellite imagery measures the car's position. No phone-only design can guarantee perfect position, lane, floor or tunnel exit. Publish measured error and availability together for each supported device and condition.
 
-AeroNavis is an **Android-first, offline-first intelligent navigation application** that maintains reliable positioning and heading estimation when Global Navigation Satellite System (GNSS) signals degrade or fail—such as in tunnels, underground parking, dense urban canyons, and forested areas—by fusing smartphone inertial sensors, AI-based motion estimation, and confidence-aware map matching.
+| Internet | Satellite position | Expected experience with a verified pack |
+|---|---|---|
+| Available | Reliable | Local route and guidance. No cloud correction dependency. |
+| Unavailable | Reliable | Same local features. First fix can take longer. No timeout may invent a start point. |
+| Either | Weak or absent after a fix | Estimate only within validated limits. Pause ambiguous turns and rerouting. |
+| Either | No trustworthy starting fix | Browse, search and plan from a manually chosen start. Wait for a fix to guide. |
 
-## 3. Problem Statement
+Without a pack, explain coverage and offer download or local import. Never advertise readiness based on cached tiles alone.
 
-Conventional smartphone navigation apps rely almost exclusively on GNSS/GPS. When GNSS signals are blocked, attenuated, or affected by multipath reflections:
-- Position jumps abruptly or freezes.
-- Heading becomes erratic at low speeds or during turns.
-- Navigation drift accumulates rapidly without external correction.
-- Users receive no transparent indication of positioning uncertainty.
+## Car release requirements
 
-## 4. Proposed Solution
+| ID | Driver outcome and acceptance condition |
+|---|---|
+| FR-001 | Report observed GNSS, accelerometer and gyro capabilities. Distinguish unavailable, unknown and zero for raw measurements, NavIC and pressure. |
+| FR-002 | Ask for location at guidance start. Denial or approximate access preserves browsing and planning. |
+| FR-003 | Check the mount, estimate stationary bias and verify vehicle alignment in motion before enabling inertial assistance. |
+| FR-004 | Verify, install, update and remove a complete region. Render roads, labels and credits after offline restart. |
+| FR-005 | Search local names or drop a pin, preview distance and maneuvers, guide and reroute inside coverage with car restrictions. |
+| FR-006 | Detect stale, inconsistent and missing fixes. Require consistent evidence before recovery. |
+| FR-007 | Estimate motion with a 15-dimensional error-state filter and conditional car constraints. Disable unsupported estimates. |
+| FR-008 | Evaluate a temporal convolutional network (TCN) against the baseline. Ship only if it passes the [model gate](RESEARCH_FEASIBILITY_RISKS.md). |
+| FR-009 | Show uncertainty, last reliable time and guidance state. Withhold road-specific instructions when plausible roads disagree. |
+| FR-010 | Provide parked diagnostics for observed sensor rates, satellite health, mount and thermal limits. |
+| FR-011 | End guidance, release resources and offer a deletable local summary distinguishing estimated and unknown distance. |
+| FR-022 | Optional online Google 3D satellite exploration, subject to separate [approval and isolation](SYSTEM_DESIGN.md). Never required for guidance. |
+| FR-023 | Public website quality and policy requirements are a separate release track. See the [design brief](UI_UX_DESIGN_BRIEF.md). |
 
-AeroNavis combines:
-1. **Multi-Constellation GNSS & NavIC Monitoring**: Continuous tracking of satellite availability, signal-to-noise ratio ($C/N_0$), and Indian Regional Navigation Satellite System (NavIC / `CONSTELLATION_IRNSS`) where hardware-supported.
-2. **Inertial Sensor Fusion**: High-rate (100 Hz) accelerometer and gyroscope data fused via an **Error-State Extended Kalman Filter (ES-EKF)**.
-3. **AI-Based Motion Estimation**: An on-device **Temporal Convolutional Network (TCN)** running on **LiteRT** to estimate vehicle velocity and uncertainty during GNSS outages.
-4. **Vehicle-Specific Motion Constraints**: Car-mode Non-Holonomic Constraints (NHC) in MVP, with Two-Wheeler mode planned post-MVP.
-5. **Offline Maps & Confidence-Aware Map Matching**: **MapLibre Compose** for offline vector tile rendering and **GraphHopper** for offline routing.
-6. **Transparent Confidence UI**: Real-time position uncertainty radius and sensor-health indicators.
+## Later decisions
 
-## 5. Product Objectives
+FR-012 requires a separate motorcycle model and riding tests. FR-013 investigates pressure changes without inferring a floor from pressure alone. FR-014 covers optional model distribution and consented telemetry. FR-015 studies camera odometry with privacy and thermal review. FR-016 compares invariant filtering under matched conditions. FR-017 tests external wheel speed as an independent observation.
 
-- **PO-1**: Provide continuous, offline-capable turn-by-turn and map-based navigation on Android smartphones.
-- **PO-2**: Detect GNSS degradation/outages in real time and seamlessly transition to AI-aided inertial dead reckoning.
-- **PO-3**: Communicate positioning uncertainty honestly to the user without misleading "fake precision."
-- **PO-4**: Operate 100% on-device for core navigation in the MVP without requiring a backend server or internet connection.
+Exclude FR-018 cloud fusion, FR-019 iOS, FR-020 live traffic, social reports and advertising, and FR-021 unsupervised in-trip model adaptation from this release.
 
-## 6. Target Users & Personas
+## Proposed quality gates
 
-| Persona | Description | Primary Need |
-| :--- | :--- | :--- |
-| **Daily Urban Commuter (Car)** | Drives through urban canyons, flyovers, and underpasses daily. | Smooth navigation without position jumps under flyovers/tunnels. |
-| **Highway & Rural Driver** | Travels through tunnels, forested highways, and low-connectivity zones. | Reliable offline maps and dead reckoning during long tunnel outages. |
-| **Two-Wheeler Rider (Post-MVP)** | Commutes on motorcycles/scooters with handlebar-mounted phones. | Lean-aware navigation that does not break during turns. |
+- NFR-001 follows the [startup, route and frame budgets](TRD.md).
+- NFR-002 limits optional inference to 15 ms at p95 on each enabled device tier.
+- NFR-003 requires all core scenarios to pass with blocked network access after provisioning, including after reboot. Test accuracy separately.
+- NFR-004 requires 30-minute heat and battery trials with safe degradation and no crashes.
+- NFR-005 keeps traces off by default and navigation local. No account, tracking or remote configuration required.
+- NFR-006 uses API 29 as the proposed floor. Publish supported combinations by measured capability and verify store rules at release.
 
-## 7. User Pain Points
-
-- Sudden route recalculations caused by GNSS multipath jumps in cities.
-- Frozen navigation arrows inside tunnels and underground parking garages.
-- High mobile data consumption or total app failure in zero-network zones.
-- No visibility into whether the phone's position estimate is trustworthy.
-
-## 8. User Journeys
-
-1. **First-Time Setup**: Install app → Grant Location & High-Sampling-Rate Sensor permissions → Run device capability check (GNSS, IMU, NavIC, Barometer) → Download offline regional map pack.
-2. **Pre-Drive Calibration**: Select Vehicle Mode (Car) → Mount phone rigidly → Perform 5-second stationary/straight-drive calibration.
-3. **Active Navigation & GNSS Outage**: Start route → Drive into tunnel → GNSS quality drops → App switches to ES-EKF + TCN dead reckoning → Uncertainty radius expands visually → Exit tunnel → GNSS recovers smoothly without abrupt jump.
-
-## 9. Core Product Features (MoSCoW Prioritization)
-
-### Must Have — MVP
-- **FR-001**: Device Capability & Sensor Availability Detection (GNSS, Raw GNSS, NavIC, Accelerometer, Gyroscope, Barometer).
-- **FR-002**: Permission Management (Fine/Coarse Location, `HIGH_SAMPLING_RATE_SENSORS`).
-- **FR-003**: Car Mode Selection & Phone-to-Vehicle Mounting Calibration.
-- **FR-004**: Offline Map Rendering via MapLibre Compose & `.mbtiles` / `OfflineStorage`.
-- **FR-005**: Offline Point-to-Point Routing via embedded GraphHopper (`.osm.pbf`).
-- **FR-006**: Real-Time GNSS Quality Monitoring & Outage Detection (`GnssStatus` $C/N_0$, satellite count, accuracy).
-- **FR-007**: On-Device ES-EKF Sensor Fusion (100 Hz IMU + GNSS + Car NHC).
-- **FR-008**: On-Device TCN Velocity Estimation via LiteRT (INT8) during GNSS outages.
-- **FR-009**: Confidence-Aware Map Matching & Visual Uncertainty Radius.
-- **FR-010**: GNSS & Sensor-Health Status Dashboard.
-- **FR-011**: Navigation Session Summary (distance, outage duration, average confidence).
-
-### Should Have — After MVP
-- **FR-012**: Two-Wheeler Mode with lean-angle-aware motion model and vibration filtering.
-- **FR-013**: Barometer-assisted vertical/elevation change detection (multi-level roads/underpasses).
-- **FR-014**: Optional Minimal Backend (FastAPI) for OTA LiteRT model updates and opt-in anonymized telemetry.
-
-### Could Have — Future
-- **FR-015**: Visual-Inertial Odometry (VIO) assisted mode for low-speed underground parking.
-- **FR-016**: Invariant EKF (InEKF) upgrade for extended (>5 min) GNSS outages.
-- **FR-017**: OBD-II / Bluetooth wheel-speed external sensor integration.
-
-### Won't Have — Current Scope
-- **FR-018**: Cloud-based real-time sensor fusion or server-side AI inference.
-- **FR-019**: iOS native application.
-- **FR-020**: Live traffic, social reporting, or ad-supported POI search.
-- **FR-021**: Unverified LoRA test-time model adaptation in production.
-
-## 10. Detailed Functional Requirements
-
-| ID | Feature | User Action | System Response | Priority |
-| :--- | :--- | :--- | :--- | :--- |
-| **FR-001** | Capability Check | Opens app | Queries `SensorManager` and `LocationManager`; displays supported sensors & NavIC status. | Must |
-| **FR-002** | Permissions | Responds to prompt | Requests `ACCESS_FINE_LOCATION`; gracefully degrades to sensor-only demo if denied. | Must |
-| **FR-003** | Calibration | Taps "Calibrate" | Collects 3–5 s stationary IMU data to estimate initial gyro bias and gravity vector. | Must |
-| **FR-004** | Offline Maps | Downloads region | Stores vector tile pyramid locally via MapLibre `OfflineStorage`. | Must |
-| **FR-005** | Offline Routing | Selects destination | Computes shortest/fastest car route locally using GraphHopper `.osm.pbf`. | Must |
-| **FR-006** | GNSS Monitoring | Drives | Evaluates $C/N_0$, satellite count, and position innovation; flags `GOOD`, `DEGRADED`, or `OUTAGE`. | Must |
-| **FR-007** | ES-EKF Fusion | Drives | Propagates 15-state filter at 100 Hz; updates with GNSS (when valid) and Car NHC. | Must |
-| **FR-008** | AI Velocity | Enters GNSS outage | Feeds 100 Hz IMU window to LiteRT TCN model; outputs 2D velocity + uncertainty to ES-EKF. | Must |
-| **FR-009** | Confidence UI | Views map | Renders translucent uncertainty circle proportional to ES-EKF covariance $P$. | Must |
-| **FR-010** | Sensor Health | Opens dashboard | Displays live IMU rate, GNSS $C/N_0$, NavIC count, and filter state. | Must |
-| **FR-011** | Session Summary | Ends navigation | Saves local summary: total distance, GNSS outage time, max uncertainty. | Must |
-
-## 11. Non-Functional Requirements
-
-- **NFR-001 (Latency)**: End-to-end navigation pose update rate ≥ 20 Hz; UI map frame rate ≥ 30 FPS.
-- **NFR-002 (AI Inference)**: TCN LiteRT INT8 inference latency ≤ 15 ms per window on mid-range Android CPU/NPU.
-- **NFR-003 (Offline Operation)**: 100% of MVP navigation, routing, and AI inference must function with Airplane Mode enabled (after map pack download).
-- **NFR-004 (Battery & Thermal)**: Continuous navigation power draw should avoid triggering Android `THERMAL_STATUS_SEVERE` under normal cabin conditions.
-- **NFR-005 (Privacy)**: Raw IMU/GNSS logs must remain strictly on-device unless explicitly exported by the user for research.
-- **NFR-006 (Compatibility)**: Support Android 10 (API 29) and above; target Android 14/15 (API 34/35).
-
-## 12. Assumptions & Dependencies
-
-- **Assumption A-1**: The smartphone is rigidly mounted to the vehicle dashboard/windshield in Car Mode.
-- **Assumption A-2**: A custom smartphone-in-car IMU+GNSS dataset will be collected by the team, as pedestrian datasets (RoNIN, OxIOD) do not generalize to car dynamics.
-- **Dependency D-1**: Availability of regional OpenStreetMap `.osm.pbf` extracts for GraphHopper.
-
-## 13. Success Metrics (Proposed Targets — Unverified)
-
-- **SM-1**: Seamless GNSS-to-dead-reckoning handover with < 2.0 m position discontinuity.
-- **SM-2**: Car-mode GNSS outage drift < 5% of distance traveled over 60-second outages (target to be validated in field tests).
-- **SM-3**: Zero crashes across 30-minute continuous offline navigation sessions.
-
-## 14. Risks & Release Priorities
-
-- **Release 0.1 (Alpha)**: Sensor logger, capability checker, offline MapLibre map.
-- **Release 0.5 (Beta)**: ES-EKF + Car NHC + GraphHopper offline routing.
-- **Release 1.0 (MVP)**: Full TCN LiteRT integration, confidence UI, and field-validated Car Mode.
+SM-1 measures recovery jumps, SM-2 measures drift and SM-3 measures session stability. The [validation protocol](RESEARCH_FEASIBILITY_RISKS.md) defines how to report failures. These are targets, with no field results yet.

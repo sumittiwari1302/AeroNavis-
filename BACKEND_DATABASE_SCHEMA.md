@@ -1,73 +1,30 @@
-# Backend Architecture & Database Schema — AeroNavis
+# AeroNavis | Offline storage and service boundaries
 
-**Version:** 1.0  
-**Status:** Approved for Engineering Planning  
+## Provisioning
 
----
+No account or navigation server is required. A distribution pipeline prepares regional data outside the phone. Use licensed OSM extracts to generate version-matched vector tiles, style, fonts, glyphs, sprites, local name index, routing graph, car profile, maneuver resources and attribution. Test local scripts and missing glyphs. A raw .osm.pbf is build input. An MBTiles file alone supplies neither routing nor guaranteed renderer support.
 
-## 1. Backend Necessity Evaluation
+Publish immutable archives and signed manifests over HTTPS. Include region ID, actual coverage polygon, source date, schema and graph versions, minimum app version, release sequence, compressed and expanded sizes, file digests, credits and test fixtures. Keep the signing key outside clients. Bundle trusted verification keys with a rotation plan.
 
-AeroNavis is **offline-first**. Real-time sensor fusion, AI inference, map rendering, and routing **must remain 100% on-device**.
+1. Check compatibility, free space for staging plus current version, signature and release sequence. Resume only against the same archive version.
+2. Bound extracted sizes, reject escaping paths and verify each digest. Smoke-test labels, search and a restricted-turn route offline.
+3. Move the verified directory into immutable storage then transact the active pointer. Pin current trips to one version. Retain the previous known-good version until successful reopening.
+4. On restart reconcile orphan staging directories and broken pointers. Roll back locally on failed activation. Defer deletion of in-use files. Show source age offline without a mandatory online check.
 
-- **MVP Decision**: **No backend server or cloud database is required for the MVP.**
-  - Models (`model_int8.tflite`) are bundled in the APK `assets/` directory.
-  - Offline map packs and `.osm.pbf` extracts are downloaded directly from public/CDN mirrors.
-  - Navigation session history is stored locally on-device using **Android Room (SQLite)**.
+## Room schema proposal
 
-## 2. Optional Future Backend (Post-MVP)
+| Entity | Fields and invariants |
+|---|---|
+| region_version | Composite key (region_id, version), coverage_path, source_date, bytes, manifest_digest, graph_format, relative_path, state, verified_at_utc. Only verified versions eligible. |
+| active_region | region_id primary key, version. Composite foreign key to region_version. One active snapshot per region. |
+| transfer | transfer_id primary key, region_id, version, bytes_received, expected_bytes, validator, state, error_code. No credentials in persisted URLs. |
+| navigation_session | Random session_id primary key, mode, start_utc, elapsed_ms, tracked_m, estimated_m, unknown_ms, outage_ms, nullable max_bound_m, end_reason. Estimated metres are a subset of tracked metres. |
+| privacy_preferences | Local singleton, history_enabled, policy_version. No global identifier. Web consent is separate. |
 
-A minimal **FastAPI + PostgreSQL** backend is justified *only* in Post-MVP for:
-1. **OTA LiteRT Model Distribution**: Serving versioned `.tflite` model manifests and checksums.
-2. **Opt-In Anonymized Telemetry**: Aggregating coarse outage statistics and crash/thermal reports (never continuous raw IMU/GNSS streams).
+Compute intervals using monotonic time. Unknown time and outage can overlap. Never convert an unknown bound to zero. Summaries must remain readable after map deletion. Store large assets in app-private files with backup exclusions. Test Room migrations, interrupted writes, simultaneous route reads and disk-full failure.
 
-### Optional Backend Architecture
+## Data minimization
 
-```mermaid
-flowchart LR
-    App["AeroNavis Android App"] -->|"GET /v1/models/latest"| API["FastAPI Service"]
-    App -->|"POST /v1/telemetry (Opt-in)"| API
-    API --> PG["PostgreSQL"]
-    API --> S3["Object Storage (S3/R2 for .tflite)"]
-```
+Proposed default is session-only history. Opt-in history expires after 30 days with immediate user deletion available. Keep routes and live samples in memory. Exclude sensitive files from backups, logs, analytics and crash attachments. Research recording needs separate informed consent, encrypted local storage, named access, a defined deletion date and explicit export. Do not describe location traces as anonymous.
 
-## 3. API Endpoint Specifications (Post-MVP)
-
-| Method | Endpoint | Purpose | Auth |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/v1/models/latest?vehicle=car` | Returns latest compatible LiteRT model version, SHA-256, and download URL. | Public / API Key |
-| `POST` | `/v1/telemetry/session` | Submits anonymized session summary (outage duration, device model, thermal state). | Anonymous Token |
-
-## 4. Database Schema
-
-### 4.1 Local On-Device Database (MVP — Android Room / SQLite)
-
-Used to store navigation session summaries and offline map pack metadata locally.
-
-```mermaid
-erDiagram
-    NAVIGATION_SESSION {
-        string session_id PK
-        string vehicle_mode
-        long start_time_ms
-        long end_time_ms
-        float total_distance_m
-        long outage_duration_ms
-        float max_uncertainty_m
-    }
-    OFFLINE_REGION {
-        string region_id PK
-        string name
-        string bbox_json
-        long size_bytes
-        long downloaded_at_ms
-    }
-```
-
-### 4.2 Future Server Database (Post-MVP — PostgreSQL)
-
-Only deployed if OTA model management and opt-in telemetry are enabled.
-
-- **`model_releases`**: `id (UUID PK)`, `vehicle_mode (VARCHAR)`, `version (VARCHAR)`, `sha256 (CHAR(64))`, `file_url (TEXT)`, `min_app_version (INT)`, `created_at (TIMESTAMPTZ)`.
-- **`anonymized_telemetry`**: `id (UUID PK)`, `device_model (VARCHAR)`, `android_api (INT)`, `vehicle_mode (VARCHAR)`, `outage_duration_ms (BIGINT)`, `avg_confidence (FLOAT)`, `thermal_throttled (BOOLEAN)`, `created_at (TIMESTAMPTZ)`.
-
-**Privacy Rule**: No user accounts, no emails, no device IMEI, and no raw GPS/IMU trajectories are stored on the backend.
+A future FastAPI/PostgreSQL service could expose GET /v1/models/latest for signed compatible artifacts and POST /v1/telemetry/session for separately consented coarse diagnostics. Require schema allowlists, rate limits, retention and deletion controls before enabling either. No client secret can authenticate a distributed app. A future website contact endpoint is independent of these APIs. See [web data controls](UI_UX_DESIGN_BRIEF.md).

@@ -1,19 +1,19 @@
-# Technology Stack Decision Matrix — AeroNavis
+# AeroNavis | Technology decisions
 
-**Version:** 1.0  
+Choices are provisional until the [validation gates](RESEARCH_FEASIBILITY_RISKS.md) pass.
 
-This matrix documents every major technology evaluation, comparison, and final selection for AeroNavis.
+| Area | Candidate and rationale | Trade-off or rejection test |
+|---|---|---|
+| Android | Kotlin, Compose, Material 3, coroutines and MVVM separate lifecycle from trip state. | Test process restart, permission loss and sustained frame pacing before adding native code. |
+| Sensors | SensorManager and LocationManager provide timestamped inputs. Review [permissions](https://developer.android.com/develop/sensors-and-location/location/permissions) and [foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types). | Prefer observed capability over device branding. GNSS-only fallback without stable IMU. |
+| Estimator | Kotlin error-state EKF with soft car constraints. See [quaternion error-state treatment](https://arxiv.org/abs/1711.02508). | Validate frame conventions and covariance first. Compare invariant filtering only if failure analysis justifies it. |
+| Learning | PyTorch experiments and bundled LiteRT CPU baseline if promoted. | Benchmark float and INT8 conversion on actual devices. No required runtime network or accelerator. |
+| Renderer | MapLibre Native with Compose integration and a proven local tile source. | Demonstrate fully local labels, sprites, attribution and low memory. Test native view interop if wrapper lacks needed APIs. |
+| Routing | Compare a pinned GraphHopper reader with a native engine such as Valhalla using prebuilt regional data. Selection open. | Java compatibility and maintenance versus native packaging, memory and ABI support. Neither assumed supported. |
+| Search and history | Local indexed names and Room summaries. | More storage than online lookup. Expose geographic and language limits. |
+| Satellite imagery | Optional Google Maps 3D SDK feasibility track. | Requires network, licensing review and device checks. No impact on local launch. |
+| Services | Static signed pack distribution. Public information pages can use static hosting. | A form needs a protected endpoint. Defer account systems, remote inference and telemetry APIs. |
 
-| Category | Alternatives Considered | Comparison & Trade-offs | Recommended Choice | Reason for Selection | Limitations | Scope | Reference |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Android Architecture** | Clean Architecture + MVVM vs MVI | MVVM is simpler for 3-person team; MVI adds boilerplate. | **Clean Architecture + MVVM** | Clear separation of Sensor, Fusion, AI, and UI layers. | Requires discipline to avoid fat ViewModels. | MVP | [Android Architecture Guide](https://developer.android.com/topic/architecture) |
-| **UI Framework** | Jetpack Compose vs XML Views | Compose is declarative, modern, and pairs with `maplibre-compose`. | **Jetpack Compose (Material 3)** | Faster UI iteration, reactive state for confidence/sensor health. | Learning curve for custom canvas overlays. | MVP | [Jetpack Compose](https://developer.android.com/compose) |
-| **Sensor Collection** | `SensorManager` vs SensorDirectChannel | `SensorManager` works on all devices; DirectChannel is hardware-restricted. | **`SensorManager` (100 Hz)** | Universal Android 10+ compatibility. | Requires `HIGH_SAMPLING_RATE_SENSORS` > 200 Hz. | MVP | [Android Sensors](https://developer.android.com/develop/sensors-and-location/sensors/sensors_overview) |
-| **AI Training Framework** | PyTorch vs TensorFlow | PyTorch dominates academic inertial navigation (RoNIN, etc.). | **PyTorch** | Better research ecosystem, cleaner time-series prototyping. | Requires conversion (`ai-edge-torch`) for LiteRT. | MVP | [PyTorch](https://pytorch.org/) |
-| **On-Device Inference** | **LiteRT** (`CompiledModel`) vs PyTorch ExecuTorch vs Legacy TFLite | LiteRT is Google's official successor to TFLite with NPU/GPU/XNNPACK support. | **Google AI Edge LiteRT (INT8)** | Smallest APK footprint, mature INT8 CPU/NPU acceleration. | Single-thread confinement required for `CompiledModel`. | MVP | [LiteRT Docs](https://ai.google.dev/edge/litert) |
-| **Sensor Fusion** | **ES-EKF** vs InEKF vs UKF | InEKF has better long-outage consistency but high Lie-group complexity. | **15-State ES-EKF** | Proven, lightweight, sufficient for 1–3 min outages with NHC. | Linearization errors if heading diverges over >5 min. | MVP | [Sola, Quaternion Kinematics for ES-KF](https://arxiv.org/abs/1711.02508) |
-| **Visual-Inertial (VIO)** | ARCore vs OpenVINS / ORB-SLAM3 | VIO causes severe thermal throttling, rolling-shutter & vibration issues. | **Deferred (Post-MVP)** | Too heavy for mid-range phones in hot car/bike mounts. | No camera-based drift correction in underground garages. | Future | — |
-| **Mapping** | **MapLibre Compose** vs Google Maps SDK vs OSMDroid | Google Maps is online-first/proprietary; MapLibre supports offline vector tiles. | **MapLibre Native (`maplibre-compose`)** | Open-source, offline-first, native Compose support. | No built-in routing engine. | MVP | [MapLibre Compose](https://maplibre.org/) |
-| **Offline Routing** | **GraphHopper** vs OSRM vs BRouter | GraphHopper runs embedded in Java/Kotlin on Android; OSRM is server-first. | **Embedded GraphHopper** | True offline `.osm.pbf` routing on-device. | Initial graph import uses RAM/storage. | MVP | [GraphHopper](https://www.graphhopper.com/) |
-| **Backend Framework** | FastAPI vs Node.js vs None | MVP is 100% offline-first; no real-time backend needed. | **None (MVP) / FastAPI (Future)** | Avoids unnecessary server ops for 3-person team. | No OTA model updates in MVP. | Future | [FastAPI](https://fastapi.tiangolo.com/) |
-| **Database** | PostgreSQL vs SQLite/Room (Local) | Local Room/SQLite handles offline sessions; server DB not needed in MVP. | **Room (Local) / PostgreSQL (Future)** | Zero-backend simplicity for MVP. | No cross-device sync in MVP. | MVP (Local) | [Android Room](https://developer.android.com/training/data-storage/room) |
+## Engine selection experiment
+
+Prepare equivalent small-city and large-region packs from the same dated extract. Record compiler, reader, profile, licenses and format versions. Test fresh install without a warm cache, route across region edges, one-way streets, forbidden turns, roundabouts, disconnected roads, missed turns and cancellation. Compare peak memory, installed size, route latency and maneuver correctness on the lowest supported device. Reject crashes, online dependencies, illegal maneuvers and incompatible updates. If both fail, narrow the test region or delay guidance. Retain browse-only operation.
