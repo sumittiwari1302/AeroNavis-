@@ -1,7 +1,7 @@
 name: Feature Request
 description: Propose a new feature, module enhancement, or capability aligned with AeroNavis requirements.
 title: "[Feature]: "
-labels: ["type: feature"]
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
