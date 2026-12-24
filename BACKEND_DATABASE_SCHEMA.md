@@ -13,13 +13,15 @@ Publish immutable archives and signed manifests over HTTPS. Include region ID, a
 
 ## Room schema proposal
 
+Read the [database decision](docs/architecture/DATABASE_ARCHITECTURE.md), [v1 schema and constraints](docs/database/DATABASE_SCHEMA.md) and [lifecycle](docs/database/DATA_LIFECYCLE.md) together. The table below summarizes the contract. The portable SQLite reference is separate from the future Android Room implementation. All tables carry created_at_ms and updated_at_ms.
+
 | Entity | Fields and invariants |
 |---|---|
-| region_version | Composite key (region_id, version), coverage_path, source_date, bytes, manifest_digest, graph_format, relative_path, state, verified_at_utc. Only verified versions eligible. |
-| active_region | region_id primary key, version. Composite foreign key to region_version. One active snapshot per region. |
+| region_version | Composite key (region_id, version), release_seq, coverage_path, source_date, bytes, manifest_digest, graph_format, relative_path, state, verified_at_ms. Only verified versions eligible. |
+| active_region | region_id primary key, version, max_release_seq. Composite foreign key to region_version. One active snapshot per region. |
 | transfer | transfer_id primary key, region_id, version, bytes_received, expected_bytes, validator, state, error_code. No credentials in persisted URLs. |
-| navigation_session | Random session_id primary key, mode, start_utc, elapsed_ms, tracked_m, estimated_m, unknown_ms, outage_ms, nullable max_bound_m, end_reason. Estimated metres are a subset of tracked metres. |
-| privacy_preferences | Local singleton, history_enabled, policy_version. No global identifier. Web consent is separate. |
+| navigation_session | Random session_id primary key, mode, start_utc_ms, elapsed_ms, tracked_m, estimated_m, unknown_ms, outage_ms, nullable max_bound_m, end_reason, consent_generation, expires_at_ms. Estimated metres are a subset of tracked metres. |
+| privacy_preferences | Local singleton, history_enabled, policy_version, generation. No global identifier. Web consent is separate. |
 
 Compute intervals using monotonic time. Unknown time and outage can overlap. Never convert an unknown bound to zero. Summaries must remain readable after map deletion. Store large assets in app-private files with backup exclusions. Test Room migrations, interrupted writes, simultaneous route reads and disk-full failure.
 
