@@ -225,7 +225,7 @@ Documentation improvements are one of the best ways to make your first contribut
 
 ## 15. Review and Merge Policy
 
-- **Reviewers**: Contributions are reviewed by the core maintainers (Sumit Tiwari, Khushi Shah, and Rudraabhishek Sharma) or designated module owners.
+- **Reviewers**: Contributions are reviewed by the core maintainers (**Sumit Tiwari** `@sumittiwari1302`, **Khushi Shah** `@shahkhushi0307`, and **Rudra Vashishth**) or designated module owners.
 - **Requirements**:
   - **No direct pushes to `main` are permitted for anyone** (including maintainers/admins). All work lands on `develop` via pull request first, and `main` is updated only via reviewed pull requests from `develop`.
   - At least one peer review approval is required before merging into `develop` or `main` ([IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)).

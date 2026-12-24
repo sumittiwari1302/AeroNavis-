@@ -3,31 +3,31 @@
 # MAINTAINER ACTION REQUIRED:
 # 1. Enable branch protection on `main` (lock/restrict pushes for everyone including admins,
 #    require PRs from `develop`) and on `develop` (require PRs and peer review).
-# 2. Verify and replace placeholder usernames (<khushi-github-username>, <rudraabhishek-github-username>)
-#    with actual GitHub handles before enabling "Require review from Code Owners" in branch protection.
-# 2. Uncomment and adjust module directory paths below once source code directories are created.
+# 2. Verify and replace placeholder username (<rudra-github-username>)
+#    with Rudra Vashishth's actual GitHub handle before enabling "Require review from Code Owners" in branch protection.
+# 3. Uncomment and adjust module directory paths below once source code directories are created.
 #
-# Ownership below reflects IMPLEMENTATION_PLAN.md and RESEARCH_FEASIBILITY_RISKS.md:
+# Core maintainers:
 # - Sumit Tiwari (@sumittiwari1302): Calibration, estimation, reference instrumentation, recovery tests
-# - Khushi Shah: Dataset integrity, AI/ML modelling, held-out evaluation
-# - Rudraabhishek Sharma: Android, offline mapping, storage, performance, web readiness
+# - Khushi Shah (@shahkhushi0307): Dataset integrity, AI/ML modelling, held-out evaluation
+# - Rudra Vashishth: Android, offline mapping, storage, performance, web readiness
 
 # Repository governance & GitHub configuration (currently existing)
-/.github/ @sumittiwari1302
+/.github/ @sumittiwari1302 @shahkhushi0307
 
 # Core planning & specification documents (currently existing)
-/PRD.md @sumittiwari1302
-/TRD.md @sumittiwari1302
-/SYSTEM_DESIGN.md @sumittiwari1302
-/RESEARCH_FEASIBILITY_RISKS.md @sumittiwari1302
-/CONTRIBUTING.md @sumittiwari1302
-/SECURITY.md @sumittiwari1302
-/CODE_OF_CONDUCT.md @sumittiwari1302
+/PRD.md @sumittiwari1302 @shahkhushi0307
+/TRD.md @sumittiwari1302 @shahkhushi0307
+/SYSTEM_DESIGN.md @sumittiwari1302 @shahkhushi0307
+/RESEARCH_FEASIBILITY_RISKS.md @sumittiwari1302 @shahkhushi0307
+/CONTRIBUTING.md @sumittiwari1302 @shahkhushi0307
+/SECURITY.md @sumittiwari1302 @shahkhushi0307
+/CODE_OF_CONDUCT.md @sumittiwari1302 @shahkhushi0307
 
-# Planned module paths (uncomment once directories exist and usernames are verified):
-# /android/                  @<rudraabhishek-github-username>
+# Planned module paths (uncomment once directories exist and all usernames are verified):
+# /android/                  @<rudra-github-username>
 # /navigation/               @sumittiwari1302
-# /ml/                       @<khushi-github-username>
-# /datasets/                 @<khushi-github-username>
-# /backend/                  @<rudraabhishek-github-username>
-# /web/                      @<rudraabhishek-github-username>
+# /ml/                       @shahkhushi0307
+# /datasets/                 @shahkhushi0307
+# /backend/                  @<rudra-github-username>
+# /web/                      @<rudra-github-username>
