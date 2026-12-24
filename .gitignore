@@ -1,0 +1,66 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+local.properties
+google-services.json
+
+# Android / Gradle
+.gradle/
+build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+
+# Python / AI-ML
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# Datasets, Checkpoints, Map Packs & Large Artifacts (never commit raw drives or large binaries)
+*.tflite
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.mbtiles
+*.osm.pbf
+*.gpkg
+datasets/raw/
+datasets/processed/
+ml/outputs/
+ml/checkpoints/
+ml/logs/
+*.log
+
+# Local Databases & Test Outputs
+*.db
+*.sqlite
+*.sqlite3
+coverage/
+htmlcov/
+.coverage

@@ -1,7 +1,7 @@
 name: Documentation Improvement
 description: Report missing, unclear, or outdated documentation, or propose a documentation improvement.
 title: "[Docs]: "
-labels: ["type: documentation"]
+labels: ["documentation"]
 body:
   - type: input
     id: area

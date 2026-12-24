@@ -1,31 +1,28 @@
 # AeroNavis Code Owners
 #
-# MAINTAINER ACTION REQUIRED:
-# 1. Verify and replace placeholder usernames (<khushi-github-username>, <rudraabhishek-github-username>)
-#    with actual GitHub handles before enabling "Require review from Code Owners" in branch protection.
-# 2. Uncomment and adjust module directory paths below once source code directories are created.
-#
-# Ownership below reflects IMPLEMENTATION_PLAN.md and RESEARCH_FEASIBILITY_RISKS.md:
+# Core maintainers:
 # - Sumit Tiwari (@sumittiwari1302): Calibration, estimation, reference instrumentation, recovery tests
-# - Khushi Shah: Dataset integrity, AI/ML modelling, held-out evaluation
-# - Rudraabhishek Sharma: Android, offline mapping, storage, performance, web readiness
+# - Khushi Shah (@shahkhushi0307): Dataset integrity, AI/ML modelling, held-out evaluation
+# - Rudra Vashishth (@rudraabhishek-collab): Android, offline mapping, storage, performance, web readiness
 
-# Repository governance & GitHub configuration (currently existing)
-/.github/ @sumittiwari1302
+# Repository governance, docs & GitHub configuration
+/.github/ @sumittiwari1302 @shahkhushi0307
+/docs/ @sumittiwari1302 @shahkhushi0307 @rudraabhishek-collab
+/README.md @sumittiwari1302 @shahkhushi0307 @rudraabhishek-collab
+/CONTRIBUTING.md @sumittiwari1302 @shahkhushi0307
+/SECURITY.md @sumittiwari1302 @shahkhushi0307
+/CODE_OF_CONDUCT.md @sumittiwari1302 @shahkhushi0307
 
-# Core planning & specification documents (currently existing)
-/PRD.md @sumittiwari1302
-/TRD.md @sumittiwari1302
-/SYSTEM_DESIGN.md @sumittiwari1302
-/RESEARCH_FEASIBILITY_RISKS.md @sumittiwari1302
-/CONTRIBUTING.md @sumittiwari1302
-/SECURITY.md @sumittiwari1302
-/CODE_OF_CONDUCT.md @sumittiwari1302
-
-# Planned module paths (uncomment once directories exist and usernames are verified):
-# /android/                  @<rudraabhishek-github-username>
-# /navigation/               @sumittiwari1302
-# /ml/                       @<khushi-github-username>
-# /datasets/                 @<khushi-github-username>
-# /backend/                  @<rudraabhishek-github-username>
-# /web/                      @<rudraabhishek-github-username>
+# Module paths
+/android/app/              @rudraabhishek-collab
+/android/core/ui/          @rudraabhishek-collab
+/android/feature/          @rudraabhishek-collab
+/android/core/maps/        @rudraabhishek-collab
+/android/core/storage/     @rudraabhishek-collab
+/android/core/sensors/     @sumittiwari1302
+/android/core/fusion/      @sumittiwari1302
+/android/core/navigation/  @sumittiwari1302
+/ml/                       @shahkhushi0307
+/datasets/                 @shahkhushi0307
+/tools/                    @sumittiwari1302 @shahkhushi0307
+# /backend/                @rudraabhishek-collab (deferred post-MVP)

@@ -48,6 +48,18 @@ Contributions from first-time contributors, students, Android/Kotlin engineers, 
 
 ---
 
+## Maintainers
+
+AeroNavis is maintained by three core maintainers:
+
+| Maintainer | GitHub | Focus Areas |
+|---|---|---|
+| **Sumit Tiwari** | [@sumittiwari1302](https://github.com/sumittiwari1302) | Calibration, sensor-fusion estimation, reference instrumentation, and recovery tests |
+| **Khushi Shah** | [@shahkhushi0307](https://github.com/shahkhushi0307) | Dataset integrity, AI/ML modelling, and held-out evaluation |
+| **Rudra Vashishth** | [@rudraabhishek-collab](https://github.com/rudraabhishek-collab) | Android, offline mapping, storage, performance, and web readiness |
+
+---
+
 ## License
 
 AeroNavis is licensed under the [MIT License](LICENSE) (`Copyright (c) 2026 Sumit Tiwari`).

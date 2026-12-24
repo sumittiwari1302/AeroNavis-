@@ -38,7 +38,7 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 > **MAINTAINER ACTION REQUIRED:** Configure a private Code of Conduct reporting email address or private maintainer contact channel and replace this notice before enabling public external contributions.
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement (Sumit Tiwari, Khushi Shah, and Rudraabhishek Sharma) via the private reporting channel once configured. Do **not** post personal complaints or sensitive details in public GitHub issues.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement (**Sumit Tiwari**, **Khushi Shah**, and **Rudra Vashishth**) via the private reporting channel once configured. Do **not** post personal complaints or sensitive details in public GitHub issues.
 
 All complaints will be reviewed and investigated promptly and fairly. All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 
