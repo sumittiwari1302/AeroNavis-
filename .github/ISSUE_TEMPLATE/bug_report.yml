@@ -1,7 +1,7 @@
 name: Bug Report
 description: Report a defect, crash, specification mismatch, or unexpected behavior in AeroNavis.
 title: "[Bug]: "
-labels: ["type: bug"]
+labels: ["bug"]
 body:
   - type: markdown
     attributes:

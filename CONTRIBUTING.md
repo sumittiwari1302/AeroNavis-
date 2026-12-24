@@ -53,13 +53,15 @@ Before writing code or opening a pull request:
 
 ## 4. Finding an Issue
 
-> **MAINTAINER ACTION REQUIRED:** Confirm and create the recommended GitHub issue labels below in the repository settings before relying on label-based filtering.
+AeroNavis uses the following GitHub labels to organize issues across milestones (`M0`–`M6`):
 
-Recommended labels for organizing AeroNavis issues:
 - **Experience level**: `good first issue`, `help wanted`
-- **Type**: `type: feature`, `type: bug`, `type: documentation`, `type: testing`, `type: research`, `type: refactor`
-- **Module**: `module: android`, `module: ai-ml`, `module: navigation`, `module: mapping`, `module: backend`, `module: docs`
-- **Priority**: `priority: high`, `priority: medium`, `priority: low`
+- **Type**: `enhancement`, `bug`, `documentation`, `type: research`, `type: testing`, `type: refactor`, `type: integration`, `accessibility`
+- **Module**: `module: android`, `module: ui-ux`, `module: sensors`, `module: sensor-fusion`, `module: navigation`, `module: maps`, `module: ai-ml`, `module: dataset`, `module: backend`, `module: infrastructure`
+- **Priority**: `priority: critical`, `priority: high`, `priority: medium`, `priority: low`
+- **Status & Effort**: `status: ready`, `status: blocked`, `status: needs-review`, `status: needs-clarification`, `status: integration`, `effort: 1`, `effort: 2`, `effort: 3`, `effort: 5`
+
+See [docs/REPOSITORY_STRUCTURE.md](docs/REPOSITORY_STRUCTURE.md) for how module labels map to code directories.
 
 ### Issue Assignment Etiquette
 
