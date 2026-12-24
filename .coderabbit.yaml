@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+early_access: false
+
+reviews:
+  profile: "chill"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+      - develop
+
+  path_filters:
+    - "!**/*.tflite"
+    - "!**/*.mbtiles"
+    - "!**/*.osm.pbf"
+    - "!**/build/**"
+    - "!**/.gradle/**"
+
+  path_instructions:
+    - path: "**/*.md"
+      instructions: |
+        Check for internal consistency with PRD.md, TRD.md, SYSTEM_DESIGN.md,
+        and REQUIREMENT_TRACEABILITY_MATRIX.md. Flag broken internal links,
+        contradictory requirement IDs, or unsupported performance claims.
+    - path: "**/*.{kt,kts}"
+      instructions: |
+        Review Android/Kotlin code for: lifecycle handling, coroutine/Flow
+        safety, SensorManager listener cleanup, HIGH_SAMPLING_RATE_SENSORS
+        permission handling, main-thread blocking, null safety, and
+        elapsedRealtimeNanos() timestamp synchronization.
+    - path: "**/*.py"
+      instructions: |
+        Review Python/AI-ML code for: tensor shape mismatches, data leakage,
+        train/test contamination, incorrect normalization, metric calculation
+        bugs, and LiteRT INT8 export compatibility.
+    - path: "**/fusion/**/*"
+      instructions: |
+        Review navigation/sensor-fusion code for: coordinate-frame
+        inconsistencies, unit mismatches (rad vs deg, m/s^2), covariance
+        positive-definiteness, Mahalanobis gating, and GNSS recovery stability.
+
+chat:
+  auto_reply: true
