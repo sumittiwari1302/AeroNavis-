@@ -42,14 +42,14 @@ Maintainers will acknowledge private reports, investigate the affected component
 
 ### Secrets and Credentials
 - Never commit API keys, signing keys, passwords, tokens, or `.env` files with real credentials.
-- Region pack signing keys must stay outside client applications ([BACKEND_DATABASE_SCHEMA.md](BACKEND_DATABASE_SCHEMA.md)).
-- Restrict any future public SDK keys (such as optional Google Maps 3D keys) by API and Android app identity ([UI_UX_DESIGN_BRIEF.md](UI_UX_DESIGN_BRIEF.md)).
+- Region pack signing keys must stay outside client applications ([docs/BACKEND_DATABASE_SCHEMA.md](docs/BACKEND_DATABASE_SCHEMA.md)).
+- Restrict any future public SDK keys (such as optional Google Maps 3D keys) by API and Android app identity ([docs/UI_UX_DESIGN_BRIEF.md](docs/UI_UX_DESIGN_BRIEF.md)).
 
 ### Dependency Security
 - Keep dependencies minimal, pinned, and reviewed before adding them to Android, Python, or web manifests.
 - Do not introduce unrequested dependency upgrades or unvetted binary blobs in pull requests.
 
 ### Location, Sensor Data, and Pack Integrity
-- **Offline pack verification**: Region packs must verify cryptographic signatures, SHA digests, path-traversal safety, and schema/version compatibility before activation ([BACKEND_DATABASE_SCHEMA.md](BACKEND_DATABASE_SCHEMA.md)).
+- **Offline pack verification**: Region packs must verify cryptographic signatures, SHA digests, path-traversal safety, and schema/version compatibility before activation ([docs/BACKEND_DATABASE_SCHEMA.md](docs/BACKEND_DATABASE_SCHEMA.md)).
 - **Location & sensor privacy**: Keep traces off by default, exclude sensitive files from backups/logs/analytics/crash reports, and never attach identifiable raw drives to public issues or PRs.
 - **Fail-closed safety**: Estimator non-finite states, missing permissions, or failed pack integrity checks must fail closed and pause affected guidance rather than inventing positions.

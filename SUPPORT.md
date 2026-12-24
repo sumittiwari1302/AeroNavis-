@@ -7,7 +7,7 @@ Thank you for your interest in **AeroNavis**!
 AeroNavis is currently in its **planning and documentation stage**. Depending on what you need, use the options below:
 
 1. **Read the Project Documentation**
-   - Start with [README.md](README.md) and [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md) for the architecture, requirements, and delivery plan.
+   - Start with [README.md](README.md) and [docs/DOCUMENTATION_INDEX.md](docs/DOCUMENTATION_INDEX.md) for the architecture, requirements, and delivery plan.
    - Check [CONTRIBUTING.md](CONTRIBUTING.md) for contributor setup, branching, and review guidelines.
 
 2. **Search Existing GitHub Issues**

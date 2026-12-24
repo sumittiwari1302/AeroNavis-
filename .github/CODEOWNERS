@@ -8,12 +8,7 @@
 # Repository governance, docs & GitHub configuration
 /.github/ @sumittiwari1302 @shahkhushi0307
 /docs/ @sumittiwari1302 @shahkhushi0307 @rudraabhishek-collab
-
-# Core planning & specification documents
-/PRD.md @sumittiwari1302 @shahkhushi0307
-/TRD.md @sumittiwari1302 @shahkhushi0307
-/SYSTEM_DESIGN.md @sumittiwari1302 @shahkhushi0307
-/RESEARCH_FEASIBILITY_RISKS.md @sumittiwari1302 @shahkhushi0307
+/README.md @sumittiwari1302 @shahkhushi0307 @rudraabhishek-collab
 /CONTRIBUTING.md @sumittiwari1302 @shahkhushi0307
 /SECURITY.md @sumittiwari1302 @shahkhushi0307
 /CODE_OF_CONDUCT.md @sumittiwari1302 @shahkhushi0307

@@ -33,7 +33,7 @@ body:
     attributes:
       label: Relevant File(s)
       description: Path to the file(s) that should be updated.
-      placeholder: "e.g. CONTRIBUTING.md, TRD.md"
+      placeholder: "e.g. CONTRIBUTING.md, docs/TRD.md"
 
   - type: textarea
     id: expected
