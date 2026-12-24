@@ -1,0 +1,33 @@
+{
+  "region": "in-del-pragati-v1",
+  "point_cases": [
+    {"id": "inside", "point": [77.242, 28.612], "bbox": true, "covered": true},
+    {"id": "outside", "point": [77.270, 28.610], "bbox": false, "covered": false},
+    {"id": "outer-edge", "point": [77.220, 28.610], "bbox": true, "covered": true},
+    {"id": "cutout", "point": [77.260, 28.625], "bbox": true, "covered": false},
+    {"id": "inner-edge", "point": [77.255, 28.625], "bbox": true, "covered": true},
+    {"id": "corner", "point": [77.255, 28.620], "bbox": true, "covered": true}
+  ],
+  "segment_case": {
+    "from": [77.250, 28.628],
+    "to": [77.264, 28.618],
+    "midpoint": [77.257, 28.623],
+    "expected": "OUTSIDE_COVERAGE"
+  },
+  "synthetic_car_graph": {
+    "edge_format": ["from", "to", "cost"],
+    "directed_edges": [
+      ["A", "B", 1], ["B", "C", 1], ["C", "B", 1],
+      ["B", "D", 2], ["D", "C", 2], ["C", "A", 2],
+      ["X", "Y", 1], ["Y", "X", 1]
+    ],
+    "forbidden_turns": [["A", "B", "C"]],
+    "routes": [
+      {"id": "forward", "from": "A", "to": "B", "path": ["A", "B"], "cost": 1},
+      {"id": "reverse-detour", "from": "B", "to": "A", "path": ["B", "C", "A"], "cost": 3},
+      {"id": "restricted", "from": "A", "to": "C", "path": ["A", "B", "D", "C"], "cost": 5},
+      {"id": "allowed-approach", "from": "B", "to": "C", "path": ["B", "C"], "cost": 1},
+      {"id": "disconnected", "from": "A", "to": "Y", "path": null, "cost": null}
+    ]
+  }
+}
