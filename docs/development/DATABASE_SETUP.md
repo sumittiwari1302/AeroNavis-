@@ -20,3 +20,13 @@ Tests create disposable on-disk databases with synthetic records. They do not re
 ## Release evidence
 
 Record OS, storage mode, release build, DB version, fixture hash, expected result, observed outcome and remaining gaps. Require #55, #57, #58 and #63 evidence. Treat SQLite host checks as an early consistency check. They cannot establish Android compatibility, file integrity, authentication correctness or field accuracy.
+
+## Pull request checklist for storage changes
+
+Use the [pull request template](../../.github/pull_request_template.md). Name the reviewer, link prerequisite issues and identify the affected paths, user-visible behavior and trade-offs. Target `develop` for integration work.
+
+- [ ] Record the commands run, results, unsupported scenarios and remaining risks.
+- [ ] Check offline behavior and recovery from interrupted writes or updates.
+- [ ] Verify privacy, backup exclusions and credential handling. Redact identifying trip and device data from evidence.
+- [ ] Document schema changes, upgrade tests and rollback where applicable.
+- [ ] Update related instructions and link follow-up issues.
