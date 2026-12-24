@@ -18,7 +18,7 @@ jobs:
 
       - name: Verify required documentation files exist
         run: |
-          for f in PRD.md TRD.md SYSTEM_DESIGN.md IMPLEMENTATION_PLAN.md DOCUMENTATION_INDEX.md; do
+          for f in docs/PRD.md docs/TRD.md docs/SYSTEM_DESIGN.md docs/IMPLEMENTATION_PLAN.md docs/DOCUMENTATION_INDEX.md; do
             if [ ! -f "$f" ]; then
               echo "::error::Missing core document: $f"
               exit 1

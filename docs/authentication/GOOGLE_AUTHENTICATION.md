@@ -1,6 +1,6 @@
 # Google identity decision
 
-**Status: deferred.** The [PRD](../../PRD.md) requires navigation without accounts. No registration, profile collection, login prompt, Google project or identity dependency is proposed for the car release. Optional satellite imagery is independent of personal Google identity.
+**Status: deferred.** The [PRD](../PRD.md) requires navigation without accounts. No registration, profile collection, login prompt, Google project or identity dependency is proposed for the car release. Optional satellite imagery is independent of personal Google identity.
 
 | Approach | Assessment |
 |---|---|

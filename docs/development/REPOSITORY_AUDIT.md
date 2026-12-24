@@ -10,7 +10,7 @@ Both remote product trees contain 31 files before this proposal. They include 17
 
 ## Traceability to the baseline
 
-Status refers to actual execution capability before this change. A specification or open issue is evidence of intent only. Each path below is a delivery target unless marked present. The existing [requirement matrix](../../REQUIREMENT_TRACEABILITY_MATRIX.md) retains every product ID.
+Status refers to actual execution capability before this change. A specification or open issue is evidence of intent only. Each path below is a delivery target unless marked present. The existing [requirement matrix](../REQUIREMENT_TRACEABILITY_MATRIX.md) retains every product ID.
 
 | Source | Requirement and dependency | Source or delivery target | Status and evidence |
 |---|---|---|---|

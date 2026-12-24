@@ -25,9 +25,9 @@ Choose a pilot region, supported phones, offline routing engine and reference sy
 
 ## Database and identity review
 
-- [Repository audit, ownership and file mapping](docs/development/REPOSITORY_AUDIT.md)
-- [Research and database decision](docs/architecture/DATABASE_ARCHITECTURE.md)
-- [Data classification](docs/database/DATABASE_DESIGN.md), [schema](docs/database/DATABASE_SCHEMA.md), [dictionary](docs/database/DATA_DICTIONARY.md), [ER diagrams](docs/database/ER_DIAGRAM.md) and [retention](docs/database/DATA_LIFECYCLE.md)
-- [Offline and conditional sync policy](docs/architecture/OFFLINE_SYNC_ARCHITECTURE.md)
-- [Google identity recommendation](docs/authentication/GOOGLE_AUTHENTICATION.md), [conditional session flow](docs/authentication/AUTH_FLOW.md) and [data security](docs/security/DATA_SECURITY.md)
-- [Validation and Room handoff](docs/development/DATABASE_SETUP.md) and [issue drafts and roadmap](docs/development/ISSUE_PROPOSALS.md)
+- [Repository audit, ownership and file mapping](development/REPOSITORY_AUDIT.md)
+- [Research and database decision](architecture/DATABASE_ARCHITECTURE.md)
+- [Data classification](database/DATABASE_DESIGN.md), [schema](database/DATABASE_SCHEMA.md), [dictionary](database/DATA_DICTIONARY.md), [ER diagrams](database/ER_DIAGRAM.md) and [retention](database/DATA_LIFECYCLE.md)
+- [Offline and conditional sync policy](architecture/OFFLINE_SYNC_ARCHITECTURE.md)
+- [Google identity recommendation](authentication/GOOGLE_AUTHENTICATION.md), [conditional session flow](authentication/AUTH_FLOW.md) and [data security](security/DATA_SECURITY.md)
+- [Validation and Room handoff](development/DATABASE_SETUP.md) and [issue drafts and roadmap](development/ISSUE_PROPOSALS.md)

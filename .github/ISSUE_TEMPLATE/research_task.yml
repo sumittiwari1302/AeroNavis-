@@ -58,4 +58,4 @@ body:
     id: docs
     attributes:
       label: Related Technical Documents
-      description: Reference relevant specs (e.g., `RESEARCH_FEASIBILITY_RISKS.md`, `TECH_STACK_DECISION_MATRIX.md`, `TRD.md`).
+      description: Reference relevant specs (e.g., `docs/RESEARCH_FEASIBILITY_RISKS.md`, `docs/TECH_STACK_DECISION_MATRIX.md`, `docs/TRD.md`).

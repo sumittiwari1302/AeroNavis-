@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Please check `PRD.md`, `IMPLEMENTATION_PLAN.md`, and existing issues before proposing a new feature.
+        Please check `docs/PRD.md`, `docs/IMPLEMENTATION_PLAN.md`, and existing issues before proposing a new feature.
 
   - type: textarea
     id: summary
@@ -61,4 +61,4 @@ body:
     id: docs
     attributes:
       label: Related Documentation
-      description: Link relevant requirement IDs (e.g., FR-005, NFR-001) or documents (`PRD.md`, `TRD.md`, `SYSTEM_DESIGN.md`).
+      description: Link relevant requirement IDs (e.g., FR-005, NFR-001) or documents (`docs/PRD.md`, `docs/TRD.md`, `docs/SYSTEM_DESIGN.md`).

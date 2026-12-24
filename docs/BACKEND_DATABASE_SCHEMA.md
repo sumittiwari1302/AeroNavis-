@@ -13,7 +13,7 @@ Publish immutable archives and signed manifests over HTTPS. Include region ID, a
 
 ## Room schema proposal
 
-Read the [database decision](docs/architecture/DATABASE_ARCHITECTURE.md), [v1 schema and constraints](docs/database/DATABASE_SCHEMA.md) and [lifecycle](docs/database/DATA_LIFECYCLE.md) together. The table below summarizes the contract. The portable SQLite reference is separate from the future Android Room implementation. All tables carry created_at_ms and updated_at_ms.
+Read the [database decision](architecture/DATABASE_ARCHITECTURE.md), [v1 schema and constraints](database/DATABASE_SCHEMA.md) and [lifecycle](database/DATA_LIFECYCLE.md) together. The table below summarizes the contract. The portable SQLite reference is separate from the future Android Room implementation. All tables carry created_at_ms and updated_at_ms.
 
 | Entity | Fields and invariants |
 |---|---|

@@ -1,6 +1,6 @@
 # Data placement and ownership
 
-Requirements come from the [PRD](../../PRD.md), [trip flow](../../APP_FLOW.md) and [storage plan](../../BACKEND_DATABASE_SCHEMA.md). No endpoint currently receives user records. Local storage is authoritative. Downloads distribute shared artifacts in one direction.
+Requirements come from the [PRD](../PRD.md), [trip flow](../APP_FLOW.md) and [storage plan](../BACKEND_DATABASE_SCHEMA.md). No endpoint currently receives user records. Local storage is authoritative. Downloads distribute shared artifacts in one direction.
 
 | Data type | Local storage | Cloud storage | Sync required | Sensitivity | Reason and owner |
 |---|---|---|---|---|---|

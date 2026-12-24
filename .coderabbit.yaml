@@ -32,9 +32,10 @@ reviews:
         provide concrete inline code change suggestions.
     - path: "**/*.md"
       instructions: |
-        Check for internal consistency with PRD.md, TRD.md, SYSTEM_DESIGN.md,
-        and REQUIREMENT_TRACEABILITY_MATRIX.md. Flag broken internal links,
-        contradictory requirement IDs, or unsupported performance claims.
+        Check for internal consistency with docs/PRD.md, docs/TRD.md,
+        docs/SYSTEM_DESIGN.md, and docs/REQUIREMENT_TRACEABILITY_MATRIX.md.
+        Flag broken internal links, contradictory requirement IDs, or
+        unsupported performance claims.
     - path: "**/*.{kt,kts}"
       instructions: |
         Review Android/Kotlin code line by line for: lifecycle handling,
