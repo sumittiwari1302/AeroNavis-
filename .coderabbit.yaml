@@ -3,7 +3,7 @@ language: "en-US"
 early_access: false
 
 reviews:
-  profile: "chill"
+  profile: "assertive"
   request_changes_workflow: false
   high_level_summary: true
   poem: false
@@ -25,6 +25,11 @@ reviews:
     - "!**/.gradle/**"
 
   path_instructions:
+    - path: "**/*"
+      instructions: |
+        Perform a thorough line-by-line review. Whenever code is missing error
+        handling, null checks, tests, or violates AeroNavis architecture,
+        provide concrete inline code change suggestions.
     - path: "**/*.md"
       instructions: |
         Check for internal consistency with PRD.md, TRD.md, SYSTEM_DESIGN.md,
@@ -32,20 +37,23 @@ reviews:
         contradictory requirement IDs, or unsupported performance claims.
     - path: "**/*.{kt,kts}"
       instructions: |
-        Review Android/Kotlin code for: lifecycle handling, coroutine/Flow
-        safety, SensorManager listener cleanup, HIGH_SAMPLING_RATE_SENSORS
-        permission handling, main-thread blocking, null safety, and
-        elapsedRealtimeNanos() timestamp synchronization.
+        Review Android/Kotlin code line by line for: lifecycle handling,
+        coroutine/Flow safety, SensorManager listener cleanup,
+        HIGH_SAMPLING_RATE_SENSORS permission handling, main-thread blocking,
+        null safety, and elapsedRealtimeNanos() timestamp synchronization.
+        Suggest exact Kotlin fixes inline.
     - path: "**/*.py"
       instructions: |
-        Review Python/AI-ML code for: tensor shape mismatches, data leakage,
-        train/test contamination, incorrect normalization, metric calculation
-        bugs, and LiteRT INT8 export compatibility.
+        Review Python/AI-ML code line by line for: tensor shape mismatches,
+        data leakage, train/test contamination, incorrect normalization, metric
+        calculation bugs, and LiteRT INT8 export compatibility. Suggest exact
+        Python fixes inline.
     - path: "**/fusion/**/*"
       instructions: |
-        Review navigation/sensor-fusion code for: coordinate-frame
+        Review navigation/sensor-fusion code line by line for: coordinate-frame
         inconsistencies, unit mismatches (rad vs deg, m/s^2), covariance
         positive-definiteness, Mahalanobis gating, and GNSS recovery stability.
+        Suggest exact fixes inline.
 
 chat:
   auto_reply: true
