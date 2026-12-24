@@ -100,13 +100,16 @@ Recommended labels for organizing AeroNavis issues:
 
 ## 6. Branching Strategy
 
-The default branch of this repository is `main`. Keep `main` clean and protected.
+AeroNavis uses a **`develop`-first branching model** with a strictly protected `main` branch:
 
-Always create a new branch from the latest `main` before making changes:
+- **`main`**: Production/release-ready branch. **No one (including maintainers) may push directly to `main`.** Changes reach `main` only through reviewed pull requests from `develop`.
+- **`develop`**: Active integration branch. All feature, bug-fix, documentation, testing, and refactoring branches must be created from the latest `develop` and merged back into `develop` via pull requests.
+
+Always create a new branch from the latest `develop` before making changes:
 
 ```bash
-git checkout main
-git pull origin main
+git checkout develop
+git pull origin develop
 git checkout -b <prefix>/issue-<number>-<short-description>
 ```
 
@@ -141,7 +144,7 @@ Optional module scopes are encouraged, for example: `feat(android): ...`, `fix(m
 
 1. **Select an issue** and wait for assignment or maintainer approval when required.
 2. **Fork** the repository (if you are an external contributor) and clone your fork locally.
-3. **Create a branch** from the latest `main` using the naming convention above.
+3. **Create a branch** from the latest `develop` using the naming convention above.
 4. **Make focused changes** addressing only the linked issue.
 5. **Follow coding standards** and project architecture rules.
 6. **Add or update tests** appropriate to your change.
@@ -149,7 +152,7 @@ Optional module scopes are encouraged, for example: `feat(android): ...`, `fix(m
 8. **Update documentation** if behavior, interfaces, or setup steps changed.
 9. **Commit your changes** with clear messages.
 10. **Push your branch** to your fork/remote.
-11. **Open a Pull Request** against `main` using [`.github/pull_request_template.md`](.github/pull_request_template.md).
+11. **Open a Pull Request** against `develop` using [`.github/pull_request_template.md`](.github/pull_request_template.md).
 12. **Respond to review feedback**, resolve requested changes, and wait for maintainer approval and merge.
 
 ---
@@ -224,10 +227,11 @@ Documentation improvements are one of the best ways to make your first contribut
 
 - **Reviewers**: Contributions are reviewed by the core maintainers (Sumit Tiwari, Khushi Shah, and Rudraabhishek Sharma) or designated module owners.
 - **Requirements**:
-  - At least one peer review approval is required before merging into `main` ([IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)).
+  - **No direct pushes to `main` are permitted for anyone** (including maintainers/admins). All work lands on `develop` via pull request first, and `main` is updated only via reviewed pull requests from `develop`.
+  - At least one peer review approval is required before merging into `develop` or `main` ([IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)).
   - Link each change to a requirement/issue and relevant test evidence.
   - All applicable automated checks must pass, and any requested changes must be resolved.
-- **Merge Authority**: Maintainers hold merge authority to `main`.
+- **Merge Authority**: Maintainers hold merge authority to `develop` and `main` (via pull requests only).
 - **Review Timeline**: *MAINTAINER ACTION REQUIRED — maintainers may optionally define a target review response window.*
 
 ---

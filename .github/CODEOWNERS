@@ -1,7 +1,9 @@
 # AeroNavis Code Owners
 #
 # MAINTAINER ACTION REQUIRED:
-# 1. Verify and replace placeholder usernames (<khushi-github-username>, <rudraabhishek-github-username>)
+# 1. Enable branch protection on `main` (lock/restrict pushes for everyone including admins,
+#    require PRs from `develop`) and on `develop` (require PRs and peer review).
+# 2. Verify and replace placeholder usernames (<khushi-github-username>, <rudraabhishek-github-username>)
 #    with actual GitHub handles before enabling "Require review from Code Owners" in branch protection.
 # 2. Uncomment and adjust module directory paths below once source code directories are created.
 #
