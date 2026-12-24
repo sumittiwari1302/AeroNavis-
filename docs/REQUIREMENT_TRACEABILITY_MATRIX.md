@@ -1,6 +1,6 @@
 # AeroNavis | Requirement traceability
 
-All checks are planned. IDs come from the [PRD](PRD.md), phases from the [delivery plan](IMPLEMENTATION_PLAN.md) and acceptance thresholds from the [field protocol](RESEARCH_FEASIBILITY_RISKS.md) and [technical requirements](TRD.md).
+Product checks remain planned. The [host reference](development/DATABASE_SETUP.md) exercises selected SQLite constraints only. See the [source and gap audit](development/REPOSITORY_AUDIT.md) for implementation status. IDs come from the [PRD](PRD.md), phases from the [delivery plan](IMPLEMENTATION_PLAN.md) and acceptance thresholds from the [field protocol](RESEARCH_FEASIBILITY_RISKS.md) and [technical requirements](TRD.md).
 
 | ID | Phase | Component and verification evidence |
 |---|---|---|

@@ -1,6 +1,6 @@
 # AeroNavis | Planning guide
 
-Revision 2 · Documentation only · Performance and accuracy targets await testing
+Revision 2 · Specifications and a host-side database reference · Performance and accuracy targets await testing
 
 ## Product promise under evaluation
 
@@ -22,3 +22,12 @@ Drivers who prepare a region can search and route without internet access. When 
 ## Decisions still open
 
 Choose a pilot region, supported phones, offline routing engine and reference system before claiming accuracy. Confirm imagery rights before offering Google 3D. Confirm the domain, legal operator, support channels and actual data practices before publishing the website. No deployment or measured results are implied.
+
+## Database and identity review
+
+- [Repository audit, ownership and file mapping](development/REPOSITORY_AUDIT.md)
+- [Research and database decision](architecture/DATABASE_ARCHITECTURE.md)
+- [Data classification](database/DATABASE_DESIGN.md), [schema](database/DATABASE_SCHEMA.md), [dictionary](database/DATA_DICTIONARY.md), [ER diagrams](database/ER_DIAGRAM.md) and [retention](database/DATA_LIFECYCLE.md)
+- [Offline and conditional sync policy](architecture/OFFLINE_SYNC_ARCHITECTURE.md)
+- [Google identity recommendation](authentication/GOOGLE_AUTHENTICATION.md), [conditional session flow](authentication/AUTH_FLOW.md) and [data security](security/DATA_SECURITY.md)
+- [Validation and Room handoff](development/DATABASE_SETUP.md) and [issue drafts and roadmap](development/ISSUE_PROPOSALS.md)
