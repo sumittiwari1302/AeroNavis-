@@ -1,0 +1,23 @@
+{
+  "dataset_id": "kitti_raw",
+  "name": "KITTI Raw Dataset (Unsynchronized OXTS RT3003)",
+  "source_url": "https://www.cvlibs.net/datasets/kitti/raw_data.php",
+  "license": "CC BY-NC-SA 3.0",
+  "commercial_use_allowed": false,
+  "sensor_hardware": "OxTS RT3003",
+  "nominal_frequency_hz": 100.0,
+  "coordinate_convention": "OXTS vehicle frame (x=forward, y=left, z=up -> FLU)",
+  "fields": {
+    "vf": "forward velocity (m/s)",
+    "ax": "forward acceleration (m/s^2)",
+    "ay": "leftward acceleration (m/s^2)",
+    "az": "upward acceleration (m/s^2)",
+    "wx": "roll rate (rad/s)",
+    "wy": "pitch rate (rad/s)",
+    "wz": "yaw rate (rad/s)"
+  },
+  "known_limitations": [
+    "Non-commercial CC BY-NC-SA 3.0 license; cannot be used for commercially cleared weights.",
+    "Must use unsynchronized 100 Hz oxts/data extracts, not 10 Hz synchronized extracts."
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "dataset_id": "iovnbd",
+  "name": "IO-VNBD — Inertial and Odometry Benchmark Dataset for Ground Vehicle Positioning",
+  "repository": "https://github.com/onyekpeu/IO-VNBD",
+  "github_spdx_license": null,
+  "license_note": "GitHub API reports license=None; verify author/paper terms before redistribution.",
+  "smartphone_sampling_hz": 10,
+  "aeronavis_tcn_contract": {
+    "model_id": "tcn_speed_change_v1",
+    "input_domain": "normalized_vehicle_flu_100hz",
+    "input_shape": [1, 200, 6],
+    "compatible_without_resampling": false,
+    "note": "IO-VNBD smartphone recordings are ~10 Hz whereas tcn_speed_change_v1 expects 100 Hz."
+  }
+}
