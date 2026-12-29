@@ -1,7 +1,5 @@
 package org.aeronavis.regions
 
-import com.aeronavis.core.maps.router.GraphEdge
-import com.aeronavis.core.maps.router.LocalCarRouter
 import com.google.gson.JsonParser
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -21,15 +19,27 @@ data class MapLibreRegionViewport(
     val installedVersion: String
 )
 
-data class LoadedIndiaRegion(
+data class RegionGraphEdge(
+    val from: String,
+    val to: String,
+    val distanceM: Double,
+    val isOneWay: Boolean = false
+)
+
+data class RegionGraphData(
+    val nodes: Set<String>,
+    val edges: List<RegionGraphEdge>
+)
+
+data class LoadedRegionPack(
     val viewport: MapLibreRegionViewport,
-    val router: LocalCarRouter,
+    val graph: RegionGraphData,
     val isStarterFixture: Boolean
 )
 
 /**
  * Manages on-demand pack downloads into app `filesDir` and loads
- * MapLibre viewport metadata + `LocalCarRouter` graphs without APK bundling.
+ * MapLibre viewport metadata + parsed graph data without depending on `:core:maps:router`.
  */
 object IndiaPackService {
     private const val OFFLINE_DIR = "offline-regions"
@@ -88,7 +98,7 @@ object IndiaPackService {
      * Installs a tiny synthetic starter graph in `filesDir` for offline smoke testing
      * without bundling large `.mbtiles` or routing graph binaries.
      */
-    fun installStarterSmokeFixture(entry: IndiaRegionEntry, filesDir: Path): LoadedIndiaRegion {
+    fun installStarterSmokeFixture(entry: IndiaRegionEntry, filesDir: Path): LoadedRegionPack {
         val dir = regionDir(filesDir, entry)
         Files.createDirectories(dir)
         val graphFile = dir.resolve(GRAPH_FILE)
@@ -108,7 +118,7 @@ object IndiaPackService {
         return requireNotNull(loadInstalledRegion(entry, filesDir))
     }
 
-    fun loadInstalledRegion(entry: IndiaRegionEntry, filesDir: Path): LoadedIndiaRegion? {
+    fun loadInstalledRegion(entry: IndiaRegionEntry, filesDir: Path): LoadedRegionPack? {
         val dir = regionDir(filesDir, entry)
         val graphFile = dir.resolve(GRAPH_FILE)
         if (!Files.isRegularFile(graphFile)) return null
@@ -117,7 +127,7 @@ object IndiaPackService {
         val nodes = root.getAsJsonArray("nodes").map { it.asString }.toSet()
         val edges = root.getAsJsonArray("edges").map { elem ->
             val e = elem.asJsonObject
-            GraphEdge(
+            RegionGraphEdge(
                 from = e.get("from").asString,
                 to = e.get("to").asString,
                 distanceM = e.get("distance_m").asDouble,
@@ -136,9 +146,9 @@ object IndiaPackService {
             mbtilesPath = mbtiles,
             installedVersion = entry.version
         )
-        return LoadedIndiaRegion(
+        return LoadedRegionPack(
             viewport = viewport,
-            router = LocalCarRouter(nodes = nodes, edges = edges),
+            graph = RegionGraphData(nodes = nodes, edges = edges),
             isStarterFixture = isStarter
         )
     }

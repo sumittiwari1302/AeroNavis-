@@ -50,7 +50,6 @@ import kotlinx.coroutines.withContext
 import org.aeronavis.regions.AllIndiaCatalog
 import org.aeronavis.regions.IndiaPackService
 import org.aeronavis.regions.IndiaRegionEntry
-import org.aeronavis.regions.LoadedIndiaRegion
 
 class MainActivity : ComponentActivity() {
     private var access by mutableStateOf(Access.DENIED)
@@ -170,8 +169,9 @@ class MainActivity : ComponentActivity() {
                                         val outcome = withContext(Dispatchers.IO) {
                                             runCatching {
                                                 IndiaPackService.downloadPackToFilesDir(entry, targetDir)
-                                                IndiaPackService.loadInstalledRegion(entry, targetDir)
+                                                val pack = IndiaPackService.loadInstalledRegion(entry, targetDir)
                                                     ?: IndiaPackService.installStarterSmokeFixture(entry, targetDir)
+                                                IndiaRegionRouterBridge.toRouter(pack)
                                             }
                                         }
                                         outcome.onSuccess { region ->

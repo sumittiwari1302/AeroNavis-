@@ -1,10 +1,7 @@
 package org.aeronavis.regions
 
-import com.aeronavis.core.maps.router.RouteRequest
-import com.aeronavis.core.maps.router.RouteStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -33,7 +30,7 @@ class AllIndiaCatalogTest {
     }
 
     @Test
-    fun onDemandDownloadVerifiesSha256AndStarterFixtureRoutesOffline() {
+    fun onDemandDownloadVerifiesSha256AndInstallsStarterGraphData() {
         val filesDir = tempFolder.newFolder("files").toPath()
         val pune = requireNotNull(AllIndiaCatalog.findById("in-mh-pune-v1"))
 
@@ -48,15 +45,12 @@ class AllIndiaCatalogTest {
         )
         assertTrue(downloaded.toFile().exists())
 
-        val loaded = IndiaPackService.installStarterSmokeFixture(pune, filesDir)
-        assertTrue(loaded.isStarterFixture)
-        assertEquals("in-mh-pune-v1", loaded.viewport.regionId)
-        assertFalse(loaded.viewport.centerLat.isNaN())
-
-        val route = loaded.router.submitRequest(
-            RouteRequest("trip-pune", 1L, loaded.viewport.installedVersion, "start", "end")
-        )
-        assertEquals(RouteStatus.SUCCESS, route.status)
-        assertEquals(1000.0, route.totalDistanceM, 0.01)
+        val pack = IndiaPackService.installStarterSmokeFixture(pune, filesDir)
+        assertTrue(pack.isStarterFixture)
+        assertEquals("in-mh-pune-v1", pack.viewport.regionId)
+        assertFalse(pack.viewport.centerLat.isNaN())
+        assertEquals(setOf("start", "mid", "end"), pack.graph.nodes)
+        assertEquals(2, pack.graph.edges.size)
+        assertEquals(1000.0, pack.graph.edges.sumOf { it.distanceM }, 0.01)
     }
 }

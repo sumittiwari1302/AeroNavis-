@@ -21,7 +21,8 @@ class IndiaRegionIntegrationTest {
         assertNotNull(bengaluru)
 
         val filesDir = tempFolder.newFolder("app-files").toPath()
-        val loaded = IndiaPackService.installStarterSmokeFixture(bengaluru!!, filesDir)
+        val pack = IndiaPackService.installStarterSmokeFixture(bengaluru!!, filesDir)
+        val loaded = IndiaRegionRouterBridge.toRouter(pack)
         val result = loaded.router.submitRequest(
             RouteRequest("blr-smoke", 1L, loaded.viewport.installedVersion, "start", "end")
         )
