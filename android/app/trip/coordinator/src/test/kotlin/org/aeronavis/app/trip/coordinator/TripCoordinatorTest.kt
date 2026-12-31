@@ -2,6 +2,9 @@ package org.aeronavis.app.trip.coordinator
 
 import androidx.room.Room
 import com.aeronavis.core.navigation.quality.FixQualityState
+import com.aeronavis.core.sensors.capture.CapturedImuSample
+import com.aeronavis.core.sensors.capture.ImuSource
+import com.aeronavis.core.sensors.health.ThermalLevel
 import com.aeronavis.core.voice.InstructionTranslator
 import com.aeronavis.core.voice.VoiceLanguage
 import com.aeronavis.core.voice.VoiceNavigationCoordinator
@@ -499,6 +502,61 @@ class TripCoordinatorTest {
             owner.location(clock,start.latitude,(start.longitude+end.longitude)/2,2.0, speed=15.0, course=Math.PI/2)
             assertEquals(live.nextDistanceM!!/2, owner.state.value.nextDistanceM!!,1e-4)
             assertEquals(live.instruction,owner.state.value.instruction)
+        } finally {
+            owner.stop {}
+            released.await()
+        }
+    }
+
+    @Test fun mountedTripPausesOnLossAndNeedsIndependentRecoveryFixes() = journey { plan ->
+        val owner = TripCoordinator("mounted", plan.copy(parkedAtNs = clock), control, { clock }, { true })
+        val start = fixes.getValue("C")
+        val end = fixes.getValue("A")
+        val length = plan.diagram.nodes.getValue("A").east - plan.diagram.nodes.getValue("C").east
+        val motion = owner.motion
+        try {
+            // Level phone, +X east. Calibrate at rest before accelerating along C to A.
+            for (i in 1..1400) {
+                clock += 10_000_000L
+                val accel = if (i in 601..1000) 1f else 0f
+                motion.orientation(clock, doubleArrayOf(1.0, 0.0, 0.0, 0.0))
+                motion.accept(CapturedImuSample(ImuSource.GYRO, clock, clock, FloatArray(3), 3))
+                motion.accept(CapturedImuSample(ImuSource.ACCEL, clock, clock, floatArrayOf(accel, 0f, 9.80665f), 3))
+                if (i % 100 != 0) continue
+                motion.checkHealth(clock, ThermalLevel.NONE)
+                if (i in 300..500) owner.location(clock, start.latitude, start.longitude, 1.0)
+                if (i == 500) withTimeout(5000) { owner.state.first { it.stage == Stage.GUIDING } }
+                if (i in 600..1000) {
+                    val t = (i - 600) / 100.0
+                    val fraction = (3 * t + t * t / 2) / length
+                    owner.location(clock, start.latitude, start.longitude + fraction * (end.longitude - start.longitude),
+                        1.0, declination = 0.0, speed = 3 + t, course = Math.PI / 2)
+                    assertEquals(ParkedCheck.READY, motion.parkedCheck)
+                    assertEquals(i >= 900, motion.mounted)
+                }
+                owner.tick()
+                if (i == 1000) {
+                    assertTrue(owner.fused())
+                    assertEquals(Stage.GUIDING, owner.state.value.stage)
+                    assertNotNull(owner.state.value.instruction)
+                }
+            }
+            assertFalse(owner.fused())
+            assertEquals(FixQualityState.OUTAGE, owner.qualityState())
+            assertEquals(Stage.PAUSED, owner.state.value.stage)
+            assertNull(owner.state.value.instruction)
+            assertEquals(Marker.LAST, owner.state.value.drivingView(clock).marker)
+            assertEquals(1000L, owner.totals(clock).outageMs)
+            owner.location(clock, end.latitude, end.longitude, 1.0)
+            repeat(3) { owner.location(clock, end.latitude, end.longitude, 1.0) }
+            owner.observe("A", 1)
+            assertEquals(FixQualityState.RECOVERY, owner.qualityState())
+            assertFalse(owner.totals(clock).arrived)
+            assertNull(owner.state.value.instruction)
+            owner.observe("A", 1)
+            assertEquals(FixQualityState.GOOD, owner.qualityState())
+            assertEquals(Stage.ARRIVED, owner.state.value.stage)
+            assertFalse(owner.fused())
         } finally {
             owner.stop {}
             released.await()

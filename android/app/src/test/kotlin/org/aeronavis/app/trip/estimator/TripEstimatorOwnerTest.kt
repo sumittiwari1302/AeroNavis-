@@ -240,6 +240,54 @@ class TripEstimatorOwnerTest {
         assertEquals(2L,owner.counters.rejectedGnss)
     }
 
+    @Test fun delayedRotationCannotRestorePredictionAfterAccuracyLoss() {
+        val owner = TripEstimatorOwner("rotation", origin)
+        val motion = TripMotion(owner, origin)
+        motion.anchor(owner.processEvent(gnss("rotation", "rotation", s, 0.0, 0.0)), 0.0)
+        val q = doubleArrayOf(1.0, 0.0, 0.0, 0.0)
+        motion.orientation(s + 30 * ms, doubleArrayOf())
+        motion.orientation(s + 20 * ms, q)
+        fun pair(i: Int) {
+            val time = s + i * 10 * ms
+            for (source in ImuSource.entries) {
+                motion.accept(CapturedImuSample(source, time, time, FloatArray(3), 3))
+            }
+        }
+        for (i in 4..12) pair(i)
+        assertEquals(0L, motion.health.predictions)
+        motion.orientation(s + 130 * ms, q)
+        for (i in 13..22) pair(i)
+        assertTrue(motion.health.predictions > 0)
+    }
+
+    @Test fun accuracyLossRevokesTimingBeforeAnotherSampleAndDiscardsQueuedPairs() {
+        val owner = TripEstimatorOwner("accuracy", origin)
+        val motion = TripMotion(owner, origin, parkedAtNs = s)
+        fun pair(i: Int) {
+            val t = s + i * 10 * ms
+            for (source in ImuSource.entries) {
+                motion.accept(CapturedImuSample(source, t, t, FloatArray(3), 3))
+            }
+        }
+        for (i in 0..30) pair(i)
+        assertEquals(100, motion.health.pairHz)
+        val consumed = owner.counters.consumedImu
+        motion.imuUnavailable(s + 300 * ms)
+        motion.imuUnavailable(s + 301 * ms)
+        assertEquals(ParkedCheck.REJECTED, motion.parkedCheck)
+        assertEquals(1L, motion.health.gaps)
+        assertEquals(0, motion.health.pairHz)
+        for (i in 31..35) pair(i)
+        assertEquals(consumed, owner.counters.consumedImu)
+        for (i in 36..60) pair(i)
+        assertEquals(100, motion.health.pairHz)
+        assertFalse(motion.mounted)
+        motion.stop()
+        val stopped = motion.health
+        motion.imuUnavailable(2 * s)
+        assertEquals(stopped, motion.health)
+    }
+
     @Test fun interruptionCountsOnceAndAnUnreliableBurstCannotRestoreCadence() {
         val owner = TripEstimatorOwner("cadence", origin)
         val motion = TripMotion(owner, origin)
@@ -262,6 +310,68 @@ class TripEstimatorOwnerTest {
         for (i in 92..110) pair(i)
         assertEquals(2L, motion.health.gaps)
         assertEquals(100, motion.health.pairHz)
+    }
+
+    @Test fun losingAlignmentCannotRelabelAnInertialPredictionAsSatellitePosition() {
+        val owner = TripEstimatorOwner("loss", origin, alignedAtStart = true)
+        owner.processEvent(gnss("loss", "boot", s, 0.0, 0.0))
+        repeat(50) { owner.processEvent(imu("loss", "boot", s + (it + 1) * 10 * ms)) }
+        val loss = owner.processEvent(EstimatorEvent.MountStatus("loss", "boot", s + 510 * ms, false, false))
+        assertFalse(loss.authorizesExactManeuver)
+        assertNull(loss.positionEnu)
+        val waiting = owner.processEvent(imu("loss", "boot", s + 520 * ms, mountStable = false))
+        assertFalse(waiting.poseValid)
+        val fresh = owner.processEvent(gnss("loss", "boot", 2*s, 0.0, 5.0))
+        assertEquals(EstimatorMode.SATELLITE_ONLY, fresh.mode)
+        assertTrue(fresh.authorizesExactManeuver)
+        assertEquals(5.0, requireNotNull(fresh.positionEnu)[1], 1e-9)
+    }
+
+    @Test fun leftTurnAndBrakingFollowAnalyticVehicleTrajectory() {
+        val owner = TripEstimatorOwner("bend", origin, alignedAtStart = true)
+        owner.processEvent(gnss("bend", "boot", s, 0.0, 0.0))
+        // Forward/left/up. At 5 m/s, a 10 m left turn needs 2.5 m/s² leftward.
+        for (i in 1..200) {
+            val pose = owner.processEvent(imu("bend", "boot", s + i * 10 * ms, ay = 2.5, gz = 0.5))
+            val angle = i * 0.005
+            val xy = requireNotNull(pose.positionEnu)
+            // Allow one 10 ms integration step of travel for discrete force rotation.
+            assertEquals(10 * (kotlin.math.cos(angle) - 1), xy[0], 0.05)
+            assertEquals(10 * kotlin.math.sin(angle), xy[1], 0.05)
+        }
+        // Brake at 2 m/s² for one second. Expect another four metres along the tangent.
+        for (i in 201..300) owner.processEvent(imu("bend", "boot", s + i * 10 * ms, ax = -2.0))
+        val pose = owner.uiPoseFlow.value
+        val xy = requireNotNull(pose.positionEnu)
+        val v = requireNotNull(pose.velocityEnu)
+        assertEquals(10 * (kotlin.math.cos(1.0) - 1) - 4 * kotlin.math.sin(1.0), xy[0], 0.05)
+        assertEquals(10 * kotlin.math.sin(1.0) + 4 * kotlin.math.cos(1.0), xy[1], 0.05)
+        assertEquals(3.0, kotlin.math.hypot(v[0], v[1]), 0.02)
+        assertFalse(pose.authorizesExactManeuver)
+    }
+
+    @Test fun constantVelocityOutageExpandsUncertaintyAndStalledImuExpiresPrediction() {
+        val owner = TripEstimatorOwner("drift", origin, alignedAtStart = true)
+        val seed = owner.processEvent(gnss("drift", "boot", s, 0.0, 0.0, 2.0))
+        val initialRadius = requireNotNull(seed.horizontalBoundM)
+        assertEquals(2.0 * kotlin.math.sqrt(-2.0 * kotlin.math.ln(0.05)), initialRadius, 0.001)
+        // Independent kinematic reference. North at 5 m/s for four seconds.
+        for (i in 1..400) {
+            val pose = owner.processEvent(imu("drift", "boot", s + i * 10 * ms))
+            val xy = requireNotNull(pose.positionEnu)
+            assertEquals(0.0, xy[0], 1e-6)
+            assertEquals(i * 0.05, xy[1], 1e-6)
+            val radius = requireNotNull(pose.horizontalBoundM)
+            assertTrue(radius.isFinite() && radius >= initialRadius)
+            if (i >= 300) {
+                assertEquals(FixQualityState.OUTAGE, pose.fixQuality)
+                assertFalse(pose.authorizesExactManeuver)
+                assertTrue(radius > initialRadius)
+            }
+        }
+        owner.tick(6 * s)
+        assertFalse(owner.uiPoseFlow.value.poseValid)
+        assertNull(owner.uiPoseFlow.value.horizontalBoundM)
     }
 
     @Test fun staleSatellitePoseCannotBePublishedAsValidByALaterImuPair() {

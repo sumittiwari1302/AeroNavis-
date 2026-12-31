@@ -94,8 +94,13 @@ class TripEstimatorOwner(
     /** Expire the published pose even when both sensor streams stop. */
     @Synchronized
     fun tick(nowNs: Long) {
-        if (qualityMachine.tick(nowNs).state == FixQualityState.OUTAGE &&
-            uiFlow.value.fixQuality != FixQualityState.OUTAGE
+        val quality = qualityMachine.tick(nowNs).state
+        val current = uiFlow.value
+        // A live inertial stream can cross the outage deadline before the watchdog.
+        // Recheck the propagation clock even when quality has already changed.
+        val stalled = nominalState?.let { nowNs - it.timestampNs > maxImuGapNs } == true
+        if (quality == FixQualityState.OUTAGE &&
+            (current.fixQuality != quality || (current.poseValid && stalled))
         ) {
             publish(nowNs, EstimatorMode.PAUSED_UNSAFE, poseValid = false, boundM = null)
         }
@@ -442,8 +447,13 @@ class TripEstimatorOwner(
         }
         // A non-GNSS callback may itself cross the outage boundary. A satellite
         // state has no new position evidence even when that callback is fresh.
-        val expired = quality == FixQualityState.OUTAGE && mode != EstimatorMode.FUSED_CAR
-        val finalValid = poseValid && finiteOk && state != null && !expired
+        val expired = quality == FixQualityState.OUTAGE && (mode != EstimatorMode.FUSED_CAR ||
+            state == null || timestampNs - state.timestampNs > maxImuGapNs)
+        // A mode change does not roll a predicted state back to the last GNSS fix.
+        // Retain it internally for gating but withhold it until a fresh fix is accepted.
+        val unconfirmed = !headingInitialized && state != null &&
+            state.timestampNs != state.lastGnssNs
+        val finalValid = poseValid && finiteOk && state != null && !expired && !unconfirmed
         // Health is a property of this publication. Never carry it across a
         // rejected fix, an outage or a transition to satellite-only tracking.
         if (mode != EstimatorMode.FUSED_CAR || !finalValid) {

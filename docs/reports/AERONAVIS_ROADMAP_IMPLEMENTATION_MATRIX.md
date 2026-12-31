@@ -1,5 +1,9 @@
 # AeroNavis roadmap and implementation matrix
 
+## Phase 3 · sensor capture and fusion
+
+[Stationary device measurements and controlled replay](AERONAVIS_TEST_AND_ACCURACY_VALIDATION.md#phase-3-sensor-capture-and-fusion) cover sensor delivery, parked calibration, alignment loss, numerical motion checks, uncertainty and GNSS recovery. The V2153 verified stationary acquisition and parked calibration. Moving alignment, turn dynamics and recovery were tested with synthetic inputs. The mounted-car field gate remains open.
+
 ## Phase 2 · 31 December 2026 · bounded offline region
 
 FR-004 and FR-005 now have a [bounded OSM offline lab](AERONAVIS_TEST_AND_ACCURACY_VALIDATION.md#phase-2-offline-delhi-lab--31-december-2026). The host reader verified a signed Delhi snapshot and multi-edge route. The Android preview and active trip now use MapLibre with local tiles. On a V2153, device rendering and offline route preview after restart passed. Controlled device replay also passed camera tracking, wrong-turn rerouting and confirmed arrival. After three timeouts, two stationary GPS checks passed, including one with airplane mode on and Wi-Fi off. This completes the bounded lab checks. Real-road rerouting, complete address coverage, legal road access, reliable turn prompts and release distribution remain open.

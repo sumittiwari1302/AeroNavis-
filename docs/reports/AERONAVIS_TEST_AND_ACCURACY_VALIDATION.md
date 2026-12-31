@@ -1,5 +1,45 @@
 # Test and accuracy validation
 
+## Phase 3 sensor capture and fusion
+
+The foreground trip service now forwards IMU registration failure and unreliable accuracy callbacks to TripMotion. Accuracy callbacks have no sensor timestamp, so the cutoff uses elapsed realtime at callback receipt. The estimator discards buffered pairs through that cutoff. A delayed orientation reading cannot undo an orientation loss. Restoring stream cadence alone does not establish a stable mount.
+
+Two host regressions in TripEstimatorOwnerTest cover buffered pairs after interruption and delayed rotation after accuracy loss. The separate opt-in stationary device check runs the production capture adapter, ordering and pairing code and estimator with the activity visible. Install matching debug and instrumentation APKs, unlock the device and run
+
+```sh
+adb -d shell am instrument -w -e liveImu true -e class org.aeronavis.app.MotionCaptureDeviceTest org.aeronavis.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+After a two-second warmup the check measures five seconds of consumed pairs. It requires 50–250 Hz, a pair at most 150 ms old, no timeline drops and no mount or maneuver authorization. This range checks runtime eligibility only. It does not qualify 100 Hz training data. The check excludes GPS and vehicle alignment.
+
+On the V2153 (Android 14), the five-second interval yielded 497 consumed pairs at 99.39 Hz, zero detected gaps and zero drops. The stationary check passed without granting maneuver authorization. The five selected history, foreground service and map tests also passed on the updated APK, including controlled rerouting and arrival. This run did not exercise moving alignment or GNSS loss during a drive.
+
+Gradle assembled debug, instrumentation and unsigned release APKs. The host XML reports contained 341 executions across 248 distinct class and method pairs with zero failures, errors or skips. These totals include repeated variants and reused outputs. Both APK baseline checks passed and eight lint reports contained no findings.
+
+### Extended Phase 3 checks
+
+Keep the test phone stationary and unlocked. For the extended check, run
+
+```sh
+adb -d shell am instrument -w -e stationaryImu true -e class org.aeronavis.app.MotionCaptureDeviceTest#sustainedStationaryCalibration org.aeronavis.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The first extended V2153 run delivered 5,967 pairs in twelve consecutive five-second intervals after warmup. Each interval had 497 or 498 pairs, zero detected gaps and zero drops. The parked calibration reached READY without resolving vehicle yaw or authorizing a maneuver. These counts describe the stationary device session only.
+
+The final debug build repeated the extended check with the Android thermal adapter and health monitor sampled once per second. All 60 checks passed. Across twelve timed intervals the estimator consumed 5,988 pairs with window rates of 99.22–99.64 Hz, no detected gaps and no drops. The measured intervals include small scheduling delays. The instrumented test took 64.756 s including setup, warmup and cleanup. This measures the stationary capture path, without GNSS or route processing in the same run.
+
+The final device regression run passed six additional tests in 27.297 s. The short stationary check measured 499 pairs at 99.48 Hz with zero gaps and drops. History, notification stop, map rendering and controlled route replay passed.
+
+The final Gradle run assembled debug, instrumentation and unsigned release APKs. The host reports contained 351 executions across 252 distinct class and method pairs, with zero failures, errors or skips. Counts include reused outputs and overlapping suites. Eight lint reports had no findings. Both APK baseline checks passed. The desktop SQLite driver emitted a JVM native-access warning.
+
+Two new TripEstimatorOwnerTest cases initially failed. A mount change could expose a propagated position as satellite-only, and the watchdog missed an IMU stall if GNSS was already in OUTAGE. The publication check now withholds a propagated position after loss of alignment until the next accepted fix. The watchdog checks propagation age even after the outage transition. A delayed GNSS callback during valid alignment retains the prior estimate without maneuver authorization.
+
+The constant-speed reference uses 400 steps of 10 ms each, due north at 5 m/s. It checks every point against the analytical trajectory, reaching 20 m north. The reference radius for isotropic 2 m standard deviation is 2 × √(−2 ln 0.05) m. The predicted bound grows during the outage. This verifies the calculation under specified assumptions. Field coverage of the confidence region remains unmeasured.
+
+The independent turn and braking reference starts north at 5 m/s, follows a 10 m radius left arc for two seconds, then brakes at 2 m/s² for one second along the tangent. The test passed the 0.05 m horizontal component tolerances and 0.02 m/s speed tolerance. The tolerances apply to ideal inputs only.
+
+The controlled TripCoordinatorTest journey imports the pilot pack and supplies 100 Hz inertial measurements at the production TripMotion boundary. It verifies parked calibration, forward acceleration, independent alignment confirmations, fused guidance, four seconds without GNSS, a last-known marker with the instruction removed, rejection of duplicate recovery evidence, and arrival on the third independent destination fix. The three-second freshness deadline leaves one second counted as outage at the four-second check. This is a synthetic route and motion trace. Real mounted-car drift, yaw accuracy, tunnel performance and recovery latency require the deferred field trials.
+
 ## Phase 2 Android device follow-up
 
 On a V2153 running Android 14 (API 34), the Delhi debug build and its instrumentation APK installed successfully. HistoryDeviceTest, historyIsReachableFromBrowse, recreateThenStopUsingPublishedNotification and signedDelhiRoadsAndRouteAreRendered each passed twice. The first renderer run used airplane mode with Wi-Fi off. The repeat renderer run had no confirmed offline status. The renderer test queried visible road, route and destination features through MapLibre.

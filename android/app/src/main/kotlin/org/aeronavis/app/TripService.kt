@@ -42,7 +42,7 @@ class TripService : Service() {
         val worker = motion?.let { android.os.HandlerThread("TripMotion") }
         val capture = motion?.let {
             com.aeronavis.core.sensors.capture.SensorCaptureAdapter(this,
-                onImu = it::accept, onRotation = it::orientation)
+                onImu = it::accept, onRotation = it::orientation, onImuUnavailable = it::imuUnavailable)
         }
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {

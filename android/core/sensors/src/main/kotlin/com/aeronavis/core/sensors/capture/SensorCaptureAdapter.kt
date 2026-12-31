@@ -24,7 +24,8 @@ class SensorCaptureAdapter(
     private val context: Context,
     queueCapacity: Int = 2048,
     private val onImu: ((CapturedImuSample) -> Unit)? = null,
-    private val onRotation: ((Long, DoubleArray) -> Unit)? = null
+    private val onRotation: ((Long, DoubleArray) -> Unit)? = null,
+    private val onImuUnavailable: ((Long) -> Unit)? = null
 ) : SensorEventListener, LocationListener {
 
     companion object {
@@ -45,12 +46,14 @@ class SensorCaptureAdapter(
         isStarted = true
 
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
-            sensorManager.registerListener(this, it, REQUESTED_INTERVAL_US, android.os.Handler(looper))
+        val handler = android.os.Handler(looper)
+        fun registerImu(type: Int): Boolean {
+            val sensor = sensorManager?.getDefaultSensor(type) ?: return false
+            return sensorManager.registerListener(this, sensor, REQUESTED_INTERVAL_US, handler)
         }
-        sensorManager?.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let {
-            sensorManager.registerListener(this, it, REQUESTED_INTERVAL_US, android.os.Handler(looper))
-        }
+        val accel = registerImu(Sensor.TYPE_ACCELEROMETER)
+        val gyro = registerImu(Sensor.TYPE_GYROSCOPE)
+        if (!accel || !gyro) onImuUnavailable?.invoke(SystemClock.elapsedRealtimeNanos())
 
         if (onRotation != null) sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME, android.os.Handler(looper))
@@ -137,7 +140,21 @@ class SensorCaptureAdapter(
         if (onImu != null) onImu.invoke(sample) else imuQueue.offer(sample)
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        if (!isStarted) return
+        // Accuracy callbacks have no measurement timestamp. Revoke trust at receipt,
+        // even if the affected sensor never delivers another sample.
+        when (sensor?.type) {
+            Sensor.TYPE_ACCELEROMETER, Sensor.TYPE_GYROSCOPE ->
+                if (accuracy <= SensorManager.SENSOR_STATUS_UNRELIABLE) {
+                    onImuUnavailable?.invoke(SystemClock.elapsedRealtimeNanos())
+                }
+            Sensor.TYPE_ROTATION_VECTOR ->
+                if (accuracy < SensorManager.SENSOR_STATUS_ACCURACY_MEDIUM) {
+                    onRotation?.invoke(SystemClock.elapsedRealtimeNanos(), doubleArrayOf())
+                }
+        }
+    }
 
     override fun onLocationChanged(location: Location) {
         val arrivalNs = SystemClock.elapsedRealtimeNanos()

@@ -116,6 +116,7 @@ internal class TripMotion(
     }
     private var accel: CapturedImuSample? = null
     private var gyro: CapturedImuSample? = null
+    private var rotationInvalidThroughNs = -1L
     private val rotations = ArrayDeque<Pair<Long, DoubleArray>>()
     private var interrupted = false
     private var discardThroughNs = -1L
@@ -143,7 +144,9 @@ internal class TripMotion(
 
     @Synchronized fun orientation(t: Long, q: DoubleArray) {
         if (stopped) return
+        if (t <= rotationInvalidThroughNs) return
         if (q.size != 4 || abs(q.sumOf { it*it } - 1.0).let { !it.isFinite() || it > 0.001 }) {
+            rotationInvalidThroughNs = t
             rotations.clear()
             window.frame?.clear()
             updateMount(t)
@@ -154,12 +157,20 @@ internal class TripMotion(
         }
     }
 
+    @Synchronized fun imuUnavailable(receivedNs: Long) {
+        if (stopped) return
+        discardThroughNs = maxOf(discardThroughNs, receivedNs)
+        rotationInvalidThroughNs = maxOf(rotationInvalidThroughNs, receivedNs)
+        interrupt()
+    }
+
     private fun interrupt() {
         // A timeline gap, pair timeout and burst of invalid readings can all
         // describe one interruption. Only a newly paired observation ends it.
         if (!interrupted) health = health.copy(pairHz = 0, gaps = health.gaps + 1)
         window.invalidate()
         updateMount(health.lastNs.coerceAtLeast(0))
+        rotations.clear()
         interrupted = true
         freshPairs = 0
         cadence.values.forEach { it.clear() }
@@ -178,8 +189,7 @@ internal class TripMotion(
             s.accuracy <= 0 || s.values.size < 3 || s.values.any { !it.isFinite() }) {
             // Older samples can still be queued inside the ordering window.
             // Never let an invalid future timestamp suppress later valid input.
-            discardThroughNs = maxOf(discardThroughNs, minOf(t, s.arrivalTimeNs))
-            interrupt()
+            imuUnavailable(minOf(t, s.arrivalTimeNs))
             return
         }
         val source = if (s.source == ImuSource.ACCEL) TimelineSource.ACCEL else TimelineSource.GYRO
