@@ -65,6 +65,22 @@ class LocalCarRouterTest {
         assertEquals(false, router.accepts(request, missing))
     }
 
+    @Test fun junctionApproachConstrainsFirstEdgeAndWorkerReply() {
+        val start = RouteRequest("junction", 1, "v", "B", "C")
+        val shortcut = router.submitRequest(start)
+        assertEquals(listOf("B", "C"), shortcut.geometryNodes)
+        val viaA = start.copy(incomingFrom = "A")
+        val legal = router.submitRequest(viaA)
+        assertEquals(listOf("B", "D", "C"), legal.geometryNodes)
+        assertEquals(300.0, legal.totalDistanceM, 0.0)
+        assertEquals(true, router.accepts(viaA, legal))
+        assertEquals(false, router.accepts(viaA, shortcut))
+        assertEquals(RouteStatus.DISCONNECTED, router.submitRequest(viaA.copy(firstHop = "C")).status)
+        val reverseOneWay = start.copy(incomingFrom = "C")
+        assertEquals(RouteStatus.DISCONNECTED, router.submitRequest(reverseOneWay).status)
+        assertEquals(false, router.accepts(reverseOneWay, shortcut))
+    }
+
     @Test fun midEdgeOriginPreservesDirectionAndFirstTurnRestriction() {
         val graph = LocalCarRouter(setOf("A", "B", "C", "D"), listOf(
             GraphEdge("A", "C", 1.0), GraphEdge("A", "B", 10.0),

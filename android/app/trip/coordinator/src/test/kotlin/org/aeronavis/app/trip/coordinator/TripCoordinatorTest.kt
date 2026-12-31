@@ -1,6 +1,8 @@
 package org.aeronavis.app.trip.coordinator
 
 import androidx.room.Room
+import com.aeronavis.core.maps.router.GraphEdge
+import com.aeronavis.core.maps.router.LocalCarRouter
 import com.aeronavis.core.navigation.quality.FixQualityState
 import com.aeronavis.core.sensors.capture.CapturedImuSample
 import com.aeronavis.core.sensors.capture.ImuSource
@@ -485,6 +487,42 @@ class TripCoordinatorTest {
                 assertNull(state.instruction)
                 assertNull(state.pending)
             }
+        } finally {
+            owner.stop {}
+            released.await()
+        }
+    }
+
+    @Test fun rejoiningViaDifferentApproachCannotResumeProhibitedTurn() = journey { plan ->
+        val router = LocalCarRouter(fixes.keys, listOf(
+            GraphEdge("D", "C", 33.0), GraphEdge("C", "A", 29.0),
+            GraphEdge("C", "B", 44.0), GraphEdge("B", "A", 33.0)
+        ), setOf("D->C" to "C->A"))
+        val live = plan.copy(accepts = router::accepts, calculate = {
+            Reply(plan.pack, router.submitRequest(it.request))
+        })
+        val owner = TripCoordinator("approach", live, control, { clock }, { true })
+        try {
+            owner.observe("C")
+            val initial = withTimeout(5000) { owner.state.first { it.stage == Stage.GUIDING } }
+            assertEquals(listOf("C", "A"), initial.route!!.geometryNodes)
+            // Two southbound projections on D -> C, then three fixes at C.
+            // The original C -> A turn is now illegal even though C is on the route.
+            val c = fixes.getValue("C")
+            val d = fixes.getValue("D")
+            for (fraction in listOf(0.5, 0.75)) {
+                clock += 1_000_000_000L
+                owner.location(clock, d.latitude + fraction * (c.latitude - d.latitude),
+                    c.longitude, 1.0, speed = 8.0, course = Math.PI)
+                assertNull(owner.state.value.instruction)
+            }
+            owner.observe("C")
+            assertEquals(Stage.REROUTING, owner.state.value.stage)
+            assertNull(owner.state.value.instruction)
+            val replacement = withTimeout(5000) { owner.state.first { it.stage == Stage.GUIDING } }
+            assertEquals(listOf("C", "B", "A"), replacement.route!!.geometryNodes)
+            owner.observe("C", 1)
+            assertEquals(Stage.GUIDING, owner.state.value.stage)
         } finally {
             owner.stop {}
             released.await()

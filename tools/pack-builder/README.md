@@ -123,3 +123,27 @@ adb shell am instrument -w -e liveGps true -e class org.aeronavis.app.TripServic
 - Estimated travel minutes use 35, 30 and 25 km/h for primary, secondary and tertiary roads, 20 km/h for other supported streets and links, and 10 km/h for living streets. These are uncalibrated planning assumptions. They never feed speed limits, fusion or route legality. An unknown class suppresses the estimate.
 - MapLibre uses local vector layers named `roads`, `buildings` and `places`. The renderer converts XYZ to TMS and reads the verified SQLite database. Its dedicated HTTP interceptor resolves a digest-specific virtual tile address without forwarding requests. Fonts and their licenses are pinned to the renderer inventory. Buildings include closed ways within the extract. Multipolygon buildings, complete addresses and verified junction turn wording remain outside this lab profile.
 - Keep this development pack off public distribution and out of real driving. Use only replay or stationary device checks pending independent qualification.
+
+## Phase 4 offline urban routing benchmark
+
+Use the [Geofabrik Bremen extract dated 30 December 2026](https://download.geofabrik.de/europe/germany/bremen/bremen-261230.osm.pbf) locally. The PBF header timestamp is `2026-12-30T21:21:26Z`. Keep the raw and derived data outside version control. © OpenStreetMap contributors, [ODbL 1.0](https://www.openstreetmap.org/copyright). This is a test workload. Do not publish it as a navigable region.
+
+Run from the repository root with Python 3.12, an Android SDK, cached Gradle dependencies, a dedicated test phone and an absolute path in `PBF`. The two installs replace matching AeroNavis test builds while preserving app data. To reproduce the device run, disable networking on the test phone.
+
+```sh
+LAB=$(mktemp -d)
+echo "6b758aa994eddf21fa1e684053704869189fead53b3b63b70805a8ce71d97c09  $PBF" | shasum -a 256 -c - || exit 1
+python3.12 -m venv "$LAB/env"
+"$LAB/env/bin/python" -m pip install -r tools/pack-builder/requirements-osm.txt osmium==4.4.0
+"$LAB/env/bin/python" tools/pack-builder/routing_validation.py "$PBF" "$LAB/routing.tsv"
+(cd android && ./gradlew --offline -ProutingWorkload="$LAB/routing.tsv" \
+  :app:assembleDebug :app:assembleDebugAndroidTest :core:maps:router:testDebugUnitTest \
+  :trip-coordinator-tests:test)
+adb -d install -r -t android/app/build/outputs/apk/debug/app-debug.apk
+adb -d install -r -t android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -d shell am instrument -w -e routingWorkload true -e class org.aeronavis.app.RoutingWorkloadTest org.aeronavis.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The generator applies the existing car profile. For this benchmark it excludes unsupported via nodes or member ways and closes junctions that no longer have an unambiguous incoming and outgoing movement. It checks the production turn compiler against directed neighbors derived from source way order. A separate Python search computes integer-millimetre reference distances over the same retained edges. Both searches depend on that graph, so agreement cannot certify source completeness or legal signage.
+
+The device test builds an in-memory router through IndiaRegionRouterBridge and checks direct replies with and without an incoming edge. It measures 50 routes and 50 reroutes from restricted approaches. Each distance must agree with the reference within 0.1 mm. The nearest-rank 95th percentile must be at most two seconds in each group. Time includes route submission and worker reply validation. Loading, map rendering and location acquisition are excluded. The workload is opt-in and belongs only in the instrumentation APK.

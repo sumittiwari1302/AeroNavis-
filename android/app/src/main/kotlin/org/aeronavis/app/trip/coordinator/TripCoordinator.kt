@@ -154,7 +154,9 @@ internal class TripCoordinator(
     val startedAt = now()
     private var lastObservation = -1L
     private var lastCallbackTime = -1L
-    private data class Origin(val from: String, val to: String?)
+    private data class Origin(val from: String, val to: String?, val incomingFrom: String?)
+    private var lastMatch: Origin? = null
+    private var routeApproach: String? = null
     private var road: Origin? = null
     private var projection = 0.0
     private var skippedDistance = 0.0
@@ -246,7 +248,16 @@ internal class TripCoordinator(
         val candidateRoad = match.hypotheses.singleOrNull()?.candidate
         val node = candidateRoad?.segmentId
         if (match.isAmbiguous || node == null) return pause(Pause.AMBIGUOUS)
-        val origin = Origin(node, candidateRoad.toNode)
+        // Preserve an observed approach across repeated junction fixes and route retries.
+        // A new trip or an unrelated junction has no inferred incoming direction.
+        val previous = lastMatch
+        val incoming = when {
+            candidateRoad.toNode != null -> null
+            previous?.to == node -> previous.from
+            previous?.from == node && previous.to == null -> previous.incomingFrom
+            else -> null
+        }
+        val origin = Origin(node, candidateRoad.toNode, incoming)
         val step = mutable.value.route?.maneuvers?.getOrNull(progress)
         val followsStep = step != null && step.fromNode == node && step.toNode == origin.to
         if (origin.to != null) {
@@ -267,6 +278,7 @@ internal class TripCoordinator(
             consecutive = 0
             road = origin
         }
+        lastMatch = origin
         projection = candidateRoad.fraction
         consecutive++
         // Count independent matched fixes during recovery, withhold all actions until GOOD.
@@ -289,7 +301,12 @@ internal class TripCoordinator(
             return
         }
         val index = if (origin.to != null && !followsStep) -1 else (progress..route.geometryNodes.lastIndex).firstOrNull { route.geometryNodes[it] == node } ?: -1
-        if (index < progress) {
+        // The original suffix was checked for a different incoming edge. Recompute
+        // before showing its first instruction, even when the junction is on route.
+        val plannedIncoming = if (index == 0) routeApproach else route.geometryNodes.getOrNull(index - 1)
+        val changedApproach = incoming != null && incoming != plannedIncoming &&
+            index != route.geometryNodes.lastIndex
+        if (index < progress || changedApproach) {
             // No old cue may survive even the first suspected departure.
             cancelTranslation()
             mutable.value = current.copy(stage = Stage.PAUSED, reason = Pause.OFF_ROUTE,
@@ -397,7 +414,8 @@ internal class TripCoordinator(
     }
 
     private fun dispatch(node: String, time: Long, purpose: Purpose) {
-        val ticket = Ticket(plan.pack, RouteRequest(id, ++sequence, plan.pack.version, node, plan.destination, firstHop = road?.to), time, purpose)
+        val ticket = Ticket(plan.pack, RouteRequest(id, ++sequence, plan.pack.version, node, plan.destination,
+            firstHop = road?.to, incomingFrom = road?.incomingFrom), time, purpose)
         failedOrigin = null
         pending = ticket
         mutable.value = mutable.value.copy(stage = if (purpose == Purpose.REROUTE) Stage.REROUTING else Stage.ROUTING,
@@ -425,13 +443,14 @@ internal class TripCoordinator(
                 route.requestId != request.requestId || route.regionVersion != plan.pack.version)) return
         pending = null
         work = null
-        if (!authorized() || !fresh(lastObservation) || !fresh(ticket.poseNs) || road != Origin(request.startNode, request.firstHop))
+        if (!authorized() || !fresh(lastObservation) || !fresh(ticket.poseNs) || road != Origin(request.startNode, request.firstHop, request.incomingFrom))
             return pause(Pause.POSITION)
         if (!plan.healthy()) return pause(Pause.REGION)
         if (route == null || !plan.accepts(request, route)) {
             failedOrigin = road
             return pause(Pause.NO_ROUTE)
         }
+        routeApproach = request.incomingFrom
         activeCues = plan.mapRegion?.let { roadCues(route.maneuvers, it.junctions) }.orEmpty()
         skippedDistance = (route.maneuvers.firstOrNull()?.distanceM ?: 0.0) * projection
         guide(route, 0, fraction = projection)

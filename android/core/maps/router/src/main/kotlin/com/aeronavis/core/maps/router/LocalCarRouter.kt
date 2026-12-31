@@ -21,6 +21,11 @@ class LocalCarRouter(
     private fun forbidden(previous: String, via: String, next: String) =
         ("$previous->$via" to "$via->$next") in bannedTurns
 
+    private fun validApproach(request: RouteRequest): Boolean {
+        val from = request.incomingFrom ?: return true
+        return adj[from].orEmpty().any { it.to == request.startNode }
+    }
+
     private fun GraphEdge.toManeuver() =
         Maneuver(instruction ?: "Proceed from $from to $to", distanceM, from, to)
 
@@ -31,13 +36,14 @@ class LocalCarRouter(
             result.regionVersion != request.regionVersion || result.requestId != request.requestId ||
             path.firstOrNull() != request.startNode || path.lastOrNull() != request.endNode ||
             (request.firstHop != null && path.getOrNull(1) != request.firstHop) ||
-            request.startNode !in nodes || path.size != result.maneuvers.size + 1 ||
+            request.startNode !in nodes || !validApproach(request) || path.size != result.maneuvers.size + 1 ||
             !result.totalDistanceM.isFinite()) return false
 
         var distance = 0.0
         for ((i, step) in result.maneuvers.withIndex()) {
             if (step.fromNode != path[i] || step.toNode != path[i + 1]) return false
-            if (i > 0 && forbidden(path[i - 1], path[i], path[i + 1])) return false
+            val incoming = if (i == 0) request.incomingFrom else path[i - 1]
+            if (incoming != null && forbidden(incoming, path[i], path[i + 1])) return false
             // Guidance and speech must use the same instruction as the pinned graph.
             if (adj[path[i]].orEmpty().none { it.to == step.toNode && it.toManeuver() == step }) return false
             distance += step.distanceM
@@ -56,6 +62,10 @@ class LocalCarRouter(
 
         if (request.startNode !in nodes || request.endNode !in nodes) {
             return RouteResult(request.tripId, request.requestId, request.regionVersion, RouteStatus.OUTSIDE_COVERAGE)
+        }
+
+        if (!validApproach(request)) {
+            return RouteResult(request.tripId, request.requestId, request.regionVersion, RouteStatus.DISCONNECTED)
         }
 
         // Turn legality depends on the incoming directed edge, not just the junction.
@@ -77,8 +87,8 @@ class LocalCarRouter(
             }
             for (edge in adj[u.node].orEmpty()) {
                 if (u == start && request.firstHop != null && edge.to != request.firstHop) continue
-                val incoming = u.via
-                if (incoming != null && forbidden(incoming.from, u.node, edge.to)) continue
+                val incoming = u.via?.from ?: request.incomingFrom
+                if (incoming != null && forbidden(incoming, u.node, edge.to)) continue
                 val next = Arrival(edge.to, edge)
                 val cost = d + edge.distanceM
                 if (cost < (dist[next] ?: Double.POSITIVE_INFINITY)) {

@@ -47,6 +47,14 @@ android {
         kotlin.directories.add("../feature/preview/src/ui/kotlin")
         assets.directories.add("../feature/region-manager/demo")
     }
+    providers.gradleProperty("routingWorkload").orNull?.let { path ->
+        val copyRoutes = tasks.register<Sync>("routingWorkloadAsset") {
+            from(file(path)) { rename { "routing.tsv" } }
+            into(layout.buildDirectory.dir("generated/routingWorkload"))
+        }
+        sourceSets.getByName("androidTest").assets.directories.add("build/generated/routingWorkload")
+        tasks.named("preBuild") { dependsOn(copyRoutes) }
+    }
     providers.gradleProperty("osmLabDirectory").orNull?.let { path ->
         val labTestPack = tasks.register<Sync>("labTestPack") {
             from(path) { include("in-del-pragati-lab/*/pack.zip") }

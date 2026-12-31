@@ -22,7 +22,9 @@ data class RouteRequest(
     val startNode: String,
     val endNode: String,
     // A confirmed mid-edge origin must traverse this directed edge first.
-    val firstHop: String? = null
+    val firstHop: String? = null,
+    // At a junction, the observed incoming edge constrains the first turn.
+    val incomingFrom: String? = null
 )
 
 data class Maneuver(

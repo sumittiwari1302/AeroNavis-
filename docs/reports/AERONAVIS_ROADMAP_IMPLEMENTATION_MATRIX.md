@@ -1,5 +1,9 @@
 # AeroNavis roadmap and implementation matrix
 
+## Phase 4 · offline routing and road matching
+
+[Routing regression evidence](AERONAVIS_TEST_AND_ACCURACY_VALIDATION.md#phase-4-offline-routing-and-road-matching) covers a changed junction approach, first-turn validation and parallel roads. The [Bremen workload](AERONAVIS_TEST_AND_ACCURACY_VALIDATION.md#bremen-routing-workload-and-results) verified retained real turn restrictions, complex junctions and 100 offline 20–21 km requests on a V2153. Controlled projections used mapped divided carriageways. These checks complete the Phase 4 software scope. Unsupported relation types, field legality, multi-device release performance and real driving remain outside this result.
+
 ## Phase 3 · sensor capture and fusion
 
 [Stationary device measurements and controlled replay](AERONAVIS_TEST_AND_ACCURACY_VALIDATION.md#phase-3-sensor-capture-and-fusion) cover sensor delivery, parked calibration, alignment loss, numerical motion checks, uncertainty and GNSS recovery. The V2153 verified stationary acquisition and parked calibration. Moving alignment, turn dynamics and recovery were tested with synthetic inputs. The mounted-car field gate remains open.

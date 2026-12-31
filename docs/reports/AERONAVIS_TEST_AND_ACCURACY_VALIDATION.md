@@ -1,5 +1,30 @@
 # Test and accuracy validation
 
+## Phase 4 offline routing and road matching
+
+TripCoordinatorTest.rejoiningViaDifferentApproachCannotResumeProhibitedTurn reproduced a forbidden turn after rejoining a route. The initial C → A route was legal from a standing start. After two D → C projections and three fixes at C, the old coordinator returned GUIDING on C → A despite the D → C → A prohibition. The updated coordinator withholds the cue, requests a new route with the incoming edge and receives C → B → A. LocalCarRouter also checks the incoming edge against car-accessible directed edges and rejects worker replies that violate the first turn. Plain previews have no observed approach.
+
+SignedIndiaPackTest.parallelRoadsPreferOneMetreOverTenAndWithholdAmbiguousCues uses a controlled graph with the farther road listed first. A missing course suppressed initial guidance. Three eastbound fixes selected the road 1 m away over the one 10 m away. At equal distance both instruction and remaining distance disappeared. These tests exercise synthetic restrictions and geometry. The bounded Delhi snapshot lacks turn restriction relations, so it cannot verify real Delhi turn legality. When no directed approach was observed, the app cannot establish incoming turn restrictions from a junction fix alone.
+
+### Bremen routing workload and results
+
+The [benchmark instructions](../../tools/pack-builder/README.md#phase-4-offline-urban-routing-benchmark) identify the source PBF, checksum, generator, commands and timing scope. Data © OpenStreetMap contributors via Geofabrik, ODbL 1.0. Two generations from the same input produced byte-identical TSV files, SHA-256 `62dd1dfc9b12331b2ba0441f111379591f08fdf9c9066fbc3b34c7fefdba2daf`. The TSV was present only in the instrumentation APK. The Android application and release APKs contained no workload.
+
+The test graph contained 69,202 nodes, 72,610 source segments and 125,615 directed car edges. Of 1,201 source restriction relations, 677 survived profile and completeness checks, producing 788 banned movements. The other 524 were excluded by conservatively closing affected junctions or ways, including unsupported via-way cases. This deliberately reduces connectivity. The production Delhi importer still rejects unsupported relations.
+
+The independent movement check agreed with the compiler. On Android, direct worker replies were checked with and without incoming edges. At 20 junctions with four outgoing choices, 30 restrictions included 27 prohibitions and three mandatory movements. All 27 prohibited direct routes produced legal alternatives in the retained graph. Separately, a host test used coordinates from Bremen ways 4005919 and 4319818. A simulated position between the divided carriageways remained ambiguous at rest and at low speed. Opposite motion selected the respective one-way roads and the isolated segments rejected reverse traversal.
+
+The V2153 ran Android 14 (API 34) with the debug app. Airplane mode was on and Wi-Fi off before and after the 106.166 s instrumentation run. The workload and both Delhi map and wrong-turn replays passed. Airplane mode was restored to off. The combined run measured the following times for in-memory calculation and route validation.
+
+| Operation | Distinct starts | Reference distance | Median | p95 | Maximum |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Route | 50 | 20.005–20.994 km | 898.48 ms | 1,130.27 ms | 1,360.18 ms |
+| Reroute with incoming edge | 50 | 20.017–20.992 km | 911.52 ms | 1,097.45 ms | 1,109.78 ms |
+
+All 100 distances matched the integer reference within 0.1 mm. Both groups passed the [TRD](../TRD.md) 2 s p95 target on this handset. The reference uses the same graph distances, so this checks path selection, not geographic accuracy. This run does not establish complete OSM coverage, traffic legality in Delhi, cold-start or UI latency, other device tiers or vehicle performance.
+
+The final host reports contained 355 executions across 256 distinct class and method pairs with zero failures, errors or skips. The overlapping network-denied suite passed 32 tests. The signed Delhi check returned 41 edges and 1,179.615 m. Debug, instrumentation and unsigned release builds and both baseline checks passed. Eight lint reports had no findings. Gradle reused unchanged outputs. Desktop SQLite produced a JVM native-access warning. Six compiler checks and five pack-builder tests passed. System Ruff 0.15.22 flagged nine existing import placements. CI-pinned Ruff 0.17.8 passed the repository without source changes to those files.
+
 ## Phase 3 sensor capture and fusion
 
 The foreground trip service now forwards IMU registration failure and unreliable accuracy callbacks to TripMotion. Accuracy callbacks have no sensor timestamp, so the cutoff uses elapsed realtime at callback receipt. The estimator discards buffered pairs through that cutoff. A delayed orientation reading cannot undo an orientation loss. Restoring stream cadence alone does not establish a stable mount.

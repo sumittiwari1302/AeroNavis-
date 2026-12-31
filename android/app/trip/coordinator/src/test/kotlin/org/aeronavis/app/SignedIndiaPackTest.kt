@@ -1,6 +1,9 @@
 package org.aeronavis.app
 
 import com.aeronavis.core.maps.router.Maneuver
+import com.aeronavis.core.navigation.matching.RoadHypothesisScorer
+import org.aeronavis.app.trip.estimator.EstimatorMode
+import org.aeronavis.app.trip.estimator.PublishedPose
 import org.aeronavis.app.trip.coordinator.roadCues
 import com.aeronavis.core.maps.router.RouteRequest
 import com.aeronavis.core.maps.router.RouteStatus
@@ -44,6 +47,84 @@ class SignedIndiaPackTest {
         val cues = roadCues(steps, setOf("c"))
         assertEquals(listOf(0, 0, 2, 3, 4), cues.map { it.startIndex })
         assertEquals(listOf(35.0, 15.0, 5.0, 5.0, 3.0), cues.map { it.remainingM })
+    }
+
+    @Test fun dividedCarriagewaysNeedDirectionWhenPositionOverlapsBoth() {
+        // H.-H.-Meier-Allee, Bremen, ways 4005919 and 4319818, 2026-12-30.
+        // © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright
+        val places = mapOf(
+            "21317353" to Junction("NE entry", 53.0899345, 8.8442503),
+            "1903941784" to Junction("NE exit", 53.0904191, 8.8448535),
+            "3230833898" to Junction("SW entry", 53.0903601, 8.8445575),
+            "26220563" to Junction("SW exit", 53.0899937, 8.8441080)
+        )
+        val graph = RegionGraphData(places.keys, listOf(
+            RegionGraphEdge("21317353", "1903941784", 67.3, true),
+            RegionGraphEdge("3230833898", "26220563", 50.6, true)
+        ), junctions = places)
+        val viewport = MapLibreRegionViewport("bremen", "Bremen", 53.0901768, 8.8445519,
+            BoundingBox(53.08, 8.84, 53.10, 8.85), null, "1")
+        val region = IndiaRegionRouterBridge.toRouter(LoadedRegionPack(viewport, graph, false))
+        val diagram = requireNotNull(region.diagram)
+        // A controlled position in the median. Both roads intersect its 12 m radius.
+        fun score(velocity: DoubleArray?) = RoadHypothesisScorer().score(
+            diagram.roadCandidates(PublishedPose(1, "trip", "boot", 1, EstimatorMode.SATELLITE_ONLY,
+                true, false, positionEnu = doubleArrayOf(-7.0, 0.0, 0.0),
+                velocityEnu = velocity, horizontalBoundM = 12.0)), 12.0)
+        assertTrue(score(null).isAmbiguous)
+        assertTrue(score(doubleArrayOf(0.3, 0.4, 0.0)).isAmbiguous)
+        assertEquals("21317353", score(doubleArrayOf(6.0, 8.0, 0.0)).hypotheses.single().segmentId)
+        assertEquals("3230833898", score(doubleArrayOf(-6.0, -8.0, 0.0)).hypotheses.single().segmentId)
+        for ((from, to) in diagram.roads) {
+            val reverse = region.router.submitRequest(RouteRequest("reverse", 1, "1", to, from))
+            assertEquals(RouteStatus.DISCONNECTED, reverse.status)
+        }
+    }
+
+    @Test fun parallelRoadsPreferOneMetreOverTenAndWithholdAmbiguousCues() = runBlocking {
+        // Local ENU at the equator. Put the farther road first in the graph.
+        fun degrees(metres: Double) = Math.toDegrees(metres / 6378137.0)
+        val places = mapOf(
+            "c" to Junction("North west", degrees(11.0), 0.0),
+            "d" to Junction("North east", degrees(11.0), degrees(200.0)),
+            "a" to Junction("South west", 0.0, 0.0),
+            "b" to Junction("South east", 0.0, degrees(200.0))
+        )
+        val graph = RegionGraphData(places.keys, listOf(
+            RegionGraphEdge("c", "d", 200.0, true, instruction = "North road"),
+            RegionGraphEdge("d", "b", 11.0, true, instruction = "Connector"),
+            RegionGraphEdge("a", "b", 200.0, true, instruction = "South road")
+        ), junctions = places)
+        val viewport = MapLibreRegionViewport("parallel", "Test", 0.0, 0.0,
+            BoundingBox(-0.01, -0.01, 0.01, 0.01), tempFolder.root.toPath(), "1")
+        val region = IndiaRegionRouterBridge.toRouter(LoadedRegionPack(viewport, graph, false), digest = "test")
+        val preview = requireNotNull(region.preview("c", "b"))
+        val trips = TripController()
+        var now = 1_000_000_000L
+        val id = requireNotNull(trips.startGuidance(preview.plan, true, Dispatchers.Unconfined, { now }) { Access.READY })
+        assertTrue(trips.attach(id) {})
+        val flow = requireNotNull(trips.state.value.journey)
+        fun fix(east: Double, north: Double, heading: Double?) {
+            now += 1_000_000_000L
+            trips.location(id, Access.READY, now, degrees(north), degrees(east), 5.0,
+                speed = 10.0, course = heading)
+        }
+        try {
+            fix(70.0, 1.0, null)
+            assertEquals(Stage.PAUSED, flow.value.stage)
+            assertEquals(null, flow.value.instruction)
+            for (x in listOf(80.0, 90.0, 100.0)) fix(x, 1.0, Math.PI / 2)
+            val live = withTimeout(3000) { flow.first { it.stage == Stage.GUIDING } }
+            assertEquals(listOf("a", "b"), live.route?.geometryNodes)
+            assertEquals("Continue on the current road", live.instruction)
+            assertEquals(100.0, requireNotNull(live.nextDistanceM), 0.001)
+            fix(110.0, 5.5, Math.PI / 2)
+            assertEquals(Stage.PAUSED, flow.value.stage)
+            assertEquals(null, flow.value.instruction)
+            assertEquals(null, flow.value.nextDistanceM)
+        } finally {
+            trips.stop(id)
+        }
     }
 
     @Test fun midEdgeStartBeyondJunctionRadiusCannotTakeShortcutBehindDriver() = runBlocking {
