@@ -127,6 +127,68 @@ class SignedIndiaPackTest {
         }
     }
 
+    @Test fun fourWayJunctionPreviewsOnlyTheSelectedExitAndSuppressesStaleTurns() = runBlocking {
+        val places = mapOf(
+            "a" to Junction("West", 0.0, -0.001),
+            "b" to Junction("Junction", 0.0, 0.0),
+            "c" to Junction("North", 0.001, 0.0),
+            "d" to Junction("South", -0.001, 0.0),
+            "e" to Junction("East", 0.0, 0.001)
+        )
+        val graph = RegionGraphData(places.keys, listOf(
+            RegionGraphEdge("a", "b", 111.0, true, instruction = "Follow Main"),
+            RegionGraphEdge("b", "c", 111.0, true, instruction = "Turn left onto Park"),
+            RegionGraphEdge("b", "d", 111.0, true, instruction = "Turn right onto South"),
+            RegionGraphEdge("b", "e", 111.0, true, instruction = "Follow Main")
+        ), junctions = places)
+        val viewport = MapLibreRegionViewport("test", "Test", 0.0, 0.0,
+            BoundingBox(-0.01, -0.01, 0.01, 0.01), tempFolder.root.toPath(), "1")
+        val region = IndiaRegionRouterBridge.toRouter(LoadedRegionPack(viewport, graph, false), digest = "test")
+        val preview = requireNotNull(region.preview("a", "c"))
+        val trips = TripController()
+        var now = 1_000_000_000L
+        val id = requireNotNull(trips.startGuidance(preview.plan, true, Dispatchers.Unconfined, { now }) { Access.READY })
+        assertTrue(trips.attach(id) {})
+        val owner = requireNotNull(trips.activeTrip(id))
+        val flow = owner.state
+        fun fix(x: Int, y: Int = 0, speed: Double = 11.1) {
+            now += 1_000_000_000L
+            trips.location(id, Access.READY, now, y * 0.0001, x * 0.0001, 1.5,
+                speed = speed, course = if (y == 0) Math.PI / 2 else 0.0)
+        }
+        try {
+            repeat(4) { fix(it - 10) }
+            val start = withTimeout(3000) { flow.first { it.stage == Stage.GUIDING } }
+            assertEquals(0, start.announcementIndex)
+            fix(-6)
+            fix(-5)
+            assertEquals(0, flow.value.announcementIndex)
+            fix(-4)
+            fix(-3)
+            assertEquals(1, flow.value.announcementIndex)
+            // Braking cannot alternate between the earlier instruction and the upcoming turn.
+            fix(-2, speed = 2.0)
+            val approaching = flow.value
+            assertEquals("At the next junction, turn left onto Park", approaching.instruction)
+            assertEquals(0, approaching.stepIndex)
+            assertEquals(22.2, requireNotNull(approaching.nextDistanceM), 0.5)
+            val key = requireNotNull(approaching.route).requestId to approaching.announcementIndex
+            assertTrue(owner.canAnnounce(key))
+            owner.playbackStarted(key)
+            fix(-1)
+            fix(0)
+            assertEquals(1, flow.value.stepIndex)
+            assertEquals("Turn left onto Park", flow.value.instruction)
+            assertEquals(key.second, flow.value.announcementIndex)
+            assertTrue(!owner.canAnnounce(key))
+            fix(0, 1)
+            assertEquals("Continue on the current road", flow.value.instruction)
+            assertTrue(!owner.canAnnounce(key))
+        } finally {
+            trips.stop(id)
+        }
+    }
+
     @Test fun midEdgeStartBeyondJunctionRadiusCannotTakeShortcutBehindDriver() = runBlocking {
         val places = mapOf(
             "a" to Junction("West", 0.0, 0.0),

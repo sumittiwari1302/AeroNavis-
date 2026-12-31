@@ -62,7 +62,6 @@ import org.aeronavis.app.trip.coordinator.roadCues
 
 class MainActivity : ComponentActivity() {
     private var access by mutableStateOf(Access.DENIED)
-    private var speakLocally by mutableStateOf(false)
     private var notices by mutableStateOf(false)
     private val locationRequest = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -124,7 +123,7 @@ class MainActivity : ComponentActivity() {
             val trip by trips.state.collectAsState()
             val journey = trip.journey
             if (journey != null) {
-                if (speakLocally) SpokenGuidance(journey)
+                if (trip.id?.let(trips::activeTrip)?.speakLocally == true) SpokenGuidance(journey)
                 ActiveDrive(journey)
                 return@MaterialTheme
             }
@@ -470,8 +469,7 @@ class MainActivity : ComponentActivity() {
                     }
                     fun startDrive(parked: Boolean) {
                         refresh()
-                        speakLocally = speak
-                        val plan = preview.plan.copy(parkedAtNs = if (parked) SystemClock.elapsedRealtimeNanos() else null)
+                        val plan = preview.plan.copy(speakLocally = speak, parkedAtNs = if (parked) SystemClock.elapsedRealtimeNanos() else null)
                         trips.startGuidance(plan, lifecycle.currentState == Lifecycle.State.RESUMED,
                             Dispatchers.Main.immediate, SystemClock::elapsedRealtimeNanos, ::locationAccess)?.let(startServiceForTrip)
                     }

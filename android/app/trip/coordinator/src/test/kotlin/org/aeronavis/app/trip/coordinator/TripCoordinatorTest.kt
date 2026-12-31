@@ -319,6 +319,64 @@ class TripCoordinatorTest {
         }
     }
 
+    @Test fun spokenCueSurvivesReattachmentAndExpiresWithoutServiceTick() = journey { plan ->
+        val owner = TripCoordinator("voice", plan.copy(speakLocally = true), control, { clock }, { true })
+        try {
+            owner.observe("C")
+            val live = withTimeout(3000) { owner.state.first { it.stage == Stage.GUIDING } }
+            val key = requireNotNull(live.route).requestId to live.announcementIndex
+            assertTrue(owner.speakLocally)
+            assertTrue(owner.canAnnounce(key))
+            assertFalse(owner.canAnnounce(key.first to key.second + 1))
+            assertFalse(owner.canAnnounce(key.first + 1 to key.second))
+            owner.playbackStarted(key)
+            assertTrue(owner.currentAnnouncement(key))
+            assertFalse(owner.canAnnounce(key))
+            clock += 3_000_000_000L
+            assertFalse(owner.currentAnnouncement(key))
+            owner.tick()
+            owner.observe("C")
+            assertEquals(Stage.GUIDING, owner.state.value.stage)
+            assertFalse(owner.canAnnounce(key))
+        } finally {
+            owner.stop {}
+            released.await()
+        }
+    }
+
+    @Test fun delayedFixAfterDeadlineWithdrawsCueBeforeWatchdogRuns() = journey { plan ->
+        val owner = TripCoordinator("delayed", plan, control, { clock }, { true })
+        try {
+            owner.observe("C")
+            withTimeout(3000) { owner.state.first { it.stage == Stage.GUIDING } }
+            val point = fixes.getValue("C")
+            repeat(3) {
+                // Delivery misses the previous fix's deadline, even though sample times are only 2 s apart.
+                clock += 3_000_000_000L
+                val delayed = clock - 1_000_000_000L
+                owner.location(delayed, point.latitude, point.longitude, 4.0)
+                assertEquals(FixQualityState.RECOVERY, owner.qualityState())
+                val view = owner.state.value.drivingView(clock)
+                assertEquals(Condition.RECOVERING, view.condition)
+                assertEquals(Marker.LAST, view.marker)
+                assertNull(view.distance)
+                assertEquals(Stage.PAUSED, owner.state.value.stage)
+                assertNull(owner.state.value.instruction)
+                assertNull(owner.state.value.translation)
+                assertNull(owner.state.value.nextDistanceM)
+                owner.location(delayed, point.latitude, point.longitude, 4.0)
+                owner.observe("C", 1)
+                assertEquals(Stage.PAUSED, owner.state.value.stage)
+                owner.observe("C", 1)
+                assertEquals(Stage.GUIDING, owner.state.value.stage)
+                assertEquals(FixQualityState.GOOD, owner.qualityState())
+            }
+        } finally {
+            owner.stop {}
+            released.await()
+        }
+    }
+
     @Test fun weakFixSuppressesGoodStatusAndCannotBeReplacedByOlderFixes() = journey { plan ->
         val owner = TripCoordinator("weak", plan, control, { clock }, { true })
         try {

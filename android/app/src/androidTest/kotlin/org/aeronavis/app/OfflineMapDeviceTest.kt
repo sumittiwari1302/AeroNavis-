@@ -9,6 +9,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import android.os.SystemClock
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.ParcelFileDescriptor
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import org.aeronavis.app.trip.coordinator.Pause
@@ -142,6 +145,90 @@ class OfflineMapDeviceTest {
     }
 
     /** Replay at the controller boundary. Never replace the device location provider. */
+    /** Opt-in: plays a short local instruction. No microphone, external speech or system volume changes. */
+    @Test fun nativeSpeechStopsWhenConfidenceDrops() = checkSpeechInterruption(false)
+
+    @Test fun nativeSpeechStopsOnFocusLoss() = checkSpeechInterruption(true)
+
+    private fun checkSpeechInterruption(focusLoss: Boolean) {
+        assumeTrue(BuildConfig.APPLICATION_ID == "org.aeronavis.app.journey" &&
+            InstrumentationRegistry.getArguments().getString("audio") == "true")
+        withDelhi { region ->
+            val audio = requireNotNull(ui.activity.getSystemService(AudioManager::class.java))
+            fun playing() = audio.activePlaybackConfigurations.any {
+                it.audioAttributes.usage == AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE
+            }
+            assertTrue("Another navigation app is playing", !playing())
+            // Some devices grant simultaneous requests from one UID without dispatching a loss.
+            val command = "am broadcast --receiver-foreground --include-stopped-packages -n " +
+                "org.aeronavis.app.journey.test/org.aeronavis.app.CompetingAudioReceiver"
+            fun output(fd: ParcelFileDescriptor) =
+                ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText() }
+            if (focusLoss) {
+                val warmup = output(instrumentation.uiAutomation.executeShellCommand(command))
+                assertTrue(warmup, warmup.contains("Broadcast completed"))
+            }
+            val plan = requireNotNull(region.preview("10255259256", "10255259262")).plan
+            val point = region.places.getValue("10255259256")
+            val id = ui.runOnIdle {
+                requireNotNull(trips.startGuidance(plan.copy(speakLocally = true), true, Dispatchers.Main.immediate,
+                    SystemClock::elapsedRealtimeNanos) { Access.READY }).also { check(trips.attach(it) {}) }
+            }
+            try {
+                val owner = requireNotNull(trips.activeTrip(id))
+                fun fix(accuracy: Double) = instrumentation.runOnMainSync {
+                    trips.location(id, Access.READY, SystemClock.elapsedRealtimeNanos(), point.lat, point.lon, accuracy)
+                }
+                repeat(3) { SystemClock.sleep(900); fix(1.5) }
+                ui.waitUntil(2000) { owner.state.value.stage == Stage.GUIDING }
+                val cue = owner.state.value
+                val key = requireNotNull(cue.route).requestId to cue.announcementIndex
+                val issued = requireNotNull(cue.lastReliableNs)
+                var acknowledged = false
+                var outputSeen = false
+                try {
+                    ui.waitUntil(2900) {
+                        val output = playing()
+                        val accepted = ui.runOnIdle { owner.currentAnnouncement(key) && !owner.canAnnounce(key) }
+                        outputSeen = outputSeen || output
+                        acknowledged = acknowledged || accepted
+                        output && accepted
+                    }
+                } finally {
+                    android.util.Log.i("JourneyAudioTest", "onStart=$acknowledged outputSeen=$outputSeen")
+                }
+                val started = SystemClock.elapsedRealtimeNanos()
+                val interrupt = SystemClock.elapsedRealtimeNanos()
+                val request = if (focusLoss) {
+                    instrumentation.uiAutomation.executeShellCommand("$command --ez request true")
+                } else {
+                    fix(50.0)
+                    assertEquals(Stage.PAUSED, owner.state.value.stage)
+                    assertNull(owner.state.value.instruction)
+                    null
+                }
+                try {
+                    ui.waitUntil(1000) { !playing() }
+                    val stopped = SystemClock.elapsedRealtimeNanos()
+                    if (focusLoss) assertEquals(Stage.GUIDING, owner.state.value.stage)
+                    android.util.Log.i("JourneyAudioTest", "focusLoss=$focusLoss " +
+                        "fixToPlaybackMs=${(started-issued)/1000000} interruptToStopMs=${(stopped-interrupt)/1000000}")
+                } finally {
+                    if (request != null) {
+                        val response = output(request)
+                        assertTrue(response, response.contains("result=1"))
+                    }
+                }
+                repeat(3) { SystemClock.sleep(900); fix(1.5) }
+                ui.waitUntil(2000) { owner.state.value.stage == Stage.GUIDING }
+                assertTrue(ui.runOnIdle { !owner.canAnnounce(key) })
+                assertTrue(!playing())
+            } finally {
+                ui.runOnIdle { trips.stop(id) }
+            }
+        }
+    }
+
     @Test fun offlineJourneyTracksReroutesAndArrives() = withDelhi { region ->
         val a = "10255351901"
         val b = "6153253304"

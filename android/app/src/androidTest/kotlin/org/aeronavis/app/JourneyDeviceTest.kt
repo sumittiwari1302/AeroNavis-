@@ -3,6 +3,18 @@ package org.aeronavis.app
 import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.os.Looper
+import com.aeronavis.core.fusion.measurements.GnssCandidate
+import com.aeronavis.core.fusion.nominal.EnuOrigin
+import com.aeronavis.core.navigation.quality.FixQualityState
+import com.aeronavis.core.navigation.quality.QualityConfig
+import org.aeronavis.app.trip.coordinator.localPosition
+import org.aeronavis.app.trip.estimator.TripEstimatorOwner
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import android.os.Build
 import android.os.SystemClock
 import androidx.activity.compose.setContent
@@ -111,6 +123,18 @@ class JourneyDeviceTest {
             repeat(3) { fix("10255259256") }
             ui.waitUntil(5000) { journey.value.stage == Stage.GUIDING }
             assertEquals(listOf("10255259256", "10255259262"), journey.value.route?.geometryNodes)
+            // Let the position expire without a service tick, then check independent recovery.
+            SystemClock.sleep(3100)
+            text("Position unavailable").assertExists()
+            fix("10255259256")
+            text("Verifying GPS recovery").assertExists()
+            assertNull(journey.value.instruction)
+            assertNull(journey.value.nextDistanceM)
+            fix("10255259256")
+            assertEquals(Stage.PAUSED, journey.value.stage)
+            fix("10255259256")
+            assertEquals(Stage.GUIDING, journey.value.stage)
+            assertNotNull(journey.value.instruction)
             repeat(3) { fix("10255259262") }
             assertEquals(Stage.ARRIVED, journey.value.stage)
             text("Stop").performClick()
@@ -178,5 +202,78 @@ class JourneyDeviceTest {
         text("No saved trip summaries.").assertExists()
         ui.onNode(isToggleable() and hasText("Save optional trip summaries")).assertIsOn().performClick()
         ui.waitUntil(5000) { ui.onAllNodes(isOn()).fetchSemanticsNodes().isEmpty() }
+    }
+    /** Real stationary fixes with deliberately withheld observations. No provider or radio changes. */
+    @Test fun repeatedRecoveryFromLiveSamples() {
+        assumeTrue(isolated && args.getString("journey") == "recovery")
+        val manager = requireNotNull(ui.activity.getSystemService(LocationManager::class.java))
+        val samples = ArrayBlockingQueue<Location>(8)
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) { samples.offer(location) }
+            override fun onProviderDisabled(provider: String) = Unit
+            override fun onProviderEnabled(provider: String) = Unit
+            @Deprecated("API 29")
+            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+        }
+        val config = QualityConfig()
+        val now = SystemClock::elapsedRealtimeNanos
+        val deadline = SystemClock.elapsedRealtime() + 180_000L
+        var last = now()
+        var received = 0
+        var usable = 0
+        fun sample(): Location {
+            while (SystemClock.elapsedRealtime() < deadline) {
+                val next = samples.poll(1, TimeUnit.SECONDS) ?: continue
+                if (next.elapsedRealtimeNanos <= last || androidx.core.location.LocationCompat.isMock(next) ||
+                    now() - next.elapsedRealtimeNanos !in 0 until config.outageTimeoutNs) continue
+                last = next.elapsedRealtimeNanos
+                received++
+                return next
+            }
+            throw AssertionError("GPS recovery deadline reached after $received fresh samples, $usable within accuracy limit")
+        }
+        manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
+        try {
+            fun Location.usable(): Boolean {
+                if (!hasAccuracy() || accuracy <= 0 || !accuracy.isFinite() || accuracy > config.maxGoodAccuracyM) return false
+                usable++
+                return true
+            }
+            var first = sample()
+            while (!first.usable()) first = sample()
+            val origin = EnuOrigin(first.latitude, first.longitude, 0.0)
+            val owner = TripEstimatorOwner("stationary", origin)
+            fun accept(fix: Location) = owner.observe(GnssCandidate(fix.elapsedRealtimeNanos,
+                localPosition(origin, fix.latitude, fix.longitude), fix.accuracy.toDouble()), now)
+            assertTrue(accept(first).authorizesExactManeuver)
+            repeat(2) {
+                SystemClock.sleep(config.outageTimeoutNs / 1_000_000L + 100)
+                owner.tick(now())
+                assertEquals(FixQualityState.OUTAGE, owner.uiPoseFlow.value.fixQuality)
+                assertFalse(owner.uiPoseFlow.value.authorizesExactManeuver)
+                samples.clear()
+                last = now()
+                var streak = 0
+                while (streak < config.recoveryRequiredFixes) {
+                    val previous = last
+                    val fix = sample()
+                    if (last - previous >= config.outageTimeoutNs) streak = 0
+                    if (!fix.usable()) {
+                        owner.rejectWeakFix(last, fix.accuracy.toDouble(), now)
+                        assertFalse(owner.uiPoseFlow.value.authorizesExactManeuver)
+                        streak = 0
+                        continue
+                    }
+                    val count = owner.counters.acceptedGnss
+                    val pose = accept(fix)
+                    streak = if (owner.counters.acceptedGnss > count) streak + 1 else 0
+                    if (streak < config.recoveryRequiredFixes) assertFalse(pose.authorizesExactManeuver)
+                    else assertTrue(pose.authorizesExactManeuver)
+                }
+            }
+        } finally {
+            manager.removeUpdates(listener)
+            samples.clear()
+        }
     }
 }

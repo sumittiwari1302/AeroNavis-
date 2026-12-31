@@ -24,7 +24,7 @@ internal class TripMap(
 )
 
 /** A curve may have many graph vertices. Keep the original edges for progress and restrictions. */
-internal data class RoadCue(val startIndex: Int, val remainingM: Double)
+internal data class RoadCue(val startIndex: Int, val remainingM: Double, val nextIndex: Int)
 
 internal fun roadCues(steps: List<Maneuver>, junctions: Set<String>): List<RoadCue> {
     val result = ArrayList<RoadCue>(steps.size)
@@ -38,7 +38,7 @@ internal fun roadCues(steps: List<Maneuver>, junctions: Set<String>): List<RoadC
             total += steps[end++].distanceM
         }
         for (i in first until end) {
-            result.add(RoadCue(first, total))
+            result.add(RoadCue(first, total, end))
             total -= steps[i].distanceM
         }
         first = end
@@ -48,7 +48,7 @@ internal fun roadCues(steps: List<Maneuver>, junctions: Set<String>): List<RoadC
 
 internal data class PackId(val region: String, val version: String, val digest: String)
 internal enum class Stage { ACQUIRING, ROUTING, GUIDING, PAUSED, REROUTING, ARRIVED, STOPPED }
-internal enum class Pause { ARRIVAL_CHECK, WEAK, POSITION, AMBIGUOUS, OFF_ROUTE, NO_ROUTE, REGION }
+internal enum class Pause { RECOVERY, ARRIVAL_CHECK, WEAK, POSITION, AMBIGUOUS, OFF_ROUTE, NO_ROUTE, REGION }
 
 internal data class Journey(
     val tripId: String,
@@ -76,6 +76,7 @@ internal data class Journey(
             Stage.ARRIVED -> Condition.ARRIVED
             Stage.STOPPED -> Condition.STOPPED
             Stage.PAUSED -> when (reason) {
+                Pause.RECOVERY -> Condition.RECOVERING
                 Pause.ARRIVAL_CHECK -> Condition.CONFIRMING_ARRIVAL
                 Pause.WEAK -> Condition.WEAK
                 Pause.AMBIGUOUS -> Condition.FORK
@@ -120,6 +121,7 @@ internal data class LivePlan(
     val translation: TripTranslation? = null,
     val parkedAtNs: Long? = null,
     val mapRegion: TripMap? = null,
+    val speakLocally: Boolean = false,
     val release: suspend () -> Unit
 )
 
@@ -133,6 +135,29 @@ internal class TripCoordinator(
     private val worker: CoroutineDispatcher = Dispatchers.Default
 ) {
     val mapRegion get() = plan.mapRegion
+    val speakLocally get() = plan.speakLocally
+
+    // Owned by the trip, so recreating a screen cannot repeat an accepted utterance.
+    private var lastSpoken: Pair<Long, Int>? = null
+
+    fun currentAnnouncement(key: Pair<Long, Int>): Boolean {
+        val live = state.value
+        return live.stage == Stage.GUIDING && live.route?.requestId == key.first &&
+            live.announcementIndex == key.second && !live.instruction.isNullOrBlank() &&
+            live.lastReliableNs?.let(::fresh) == true && authorized() &&
+            estimator.uiPoseFlow.value.authorizesExactManeuver && (!matchedWithImu || fused())
+    }
+
+    fun canAnnounce(key: Pair<Long, Int>): Boolean {
+        val spoken = lastSpoken
+        if (spoken != null && key.first == spoken.first && key.second <= spoken.second) return false
+        return currentAnnouncement(key)
+    }
+
+    fun playbackStarted(key: Pair<Long, Int>) {
+        lastSpoken = key
+    }
+
     private val workers = SupervisorJob()
     private val scope = CoroutineScope(workers + control)
     private val mutable = MutableStateFlow(Journey(id, plan.pack, diagram = plan.diagram))
@@ -161,6 +186,7 @@ internal class TripCoordinator(
     private var routeApproach: String? = null
     private var road: Origin? = null
     private var projection = 0.0
+    private var approachSpeedMps: Double? = null
     private var skippedDistance = 0.0
     private var activeCues = emptyList<RoadCue>()
     private var consecutive = 0
@@ -218,7 +244,9 @@ internal class TripCoordinator(
             return pause(if (mutable.value.lastFix == null) Pause.POSITION else Pause.WEAK)
         }
         if (!plan.healthy()) return pause(Pause.REGION)
-        if (lastObservation >= 0 && time - lastObservation >= quality.outageTimeoutNs) pause(Pause.POSITION)
+        // Delivery can cross the outage deadline even when the samples are close together.
+        // Invalidate the old cue and matching streak before counting this recovery fix.
+        if (lastObservation >= 0 && !fresh(lastObservation)) pause(Pause.POSITION)
         lastObservation = time
         val owner = estimator
         val position = localPosition(plan.origin, latitude, longitude)
@@ -250,6 +278,8 @@ internal class TripCoordinator(
             pose.fixQuality != com.aeronavis.core.navigation.quality.FixQualityState.RECOVERY) ||
             owner.counters.acceptedGnss == accepted || radius == null || !radius.isFinite()
         ) return pause(Pause.POSITION)
+        // The estimator can also cross the deadline while waiting for the sensor lock.
+        if (!pose.authorizesExactManeuver && mutable.value.stage != Stage.PAUSED) pause(Pause.POSITION)
         matchedWithImu = pose.mode == EstimatorMode.FUSED_CAR
         outageNs += lostUntil(time)
         lastGood = time
@@ -268,6 +298,7 @@ internal class TripCoordinator(
             else -> null
         }
         val origin = Origin(node, candidateRoad.toNode, incoming)
+        approachSpeedMps = speed?.takeIf { it.isFinite() && it >= 1.5 }
         val step = mutable.value.route?.maneuvers?.getOrNull(progress)
         val followsStep = step != null && step.fromNode == node && step.toNode == origin.to
         if (origin.to != null) {
@@ -292,7 +323,11 @@ internal class TripCoordinator(
         projection = candidateRoad.fraction
         consecutive++
         // Count independent matched fixes during recovery, withhold all actions until GOOD.
-        if (!pose.authorizesExactManeuver) return
+        if (!pose.authorizesExactManeuver) {
+            // Keep matching evidence, but never show the recovering fix as a live position.
+            mutable.value = mutable.value.copy(stage = Stage.PAUSED, reason = Pause.RECOVERY)
+            return
+        }
         val xy = pose.positionEnu ?: return pause(Pause.POSITION)
         mutable.value.lastFix?.let { previous ->
             val dt = time - previous.atNs
@@ -357,11 +392,29 @@ internal class TripCoordinator(
     private fun guide(route: RouteResult, index: Int, current: Journey = mutable.value, fraction: Double = 0.0) {
         along = fraction
         progress = index
-        // Do not announce a turn at an entry junction already behind the vehicle.
         val roadCue = activeCues.getOrNull(index)
-        val announcementIndex = roadCue?.startIndex ?: index
-        val instruction = if (announcementIndex == 0 && skippedDistance > 0.0) "Continue on the current road"
-            else route.maneuvers.getOrNull(index)?.instruction
+        val step = route.maneuvers.getOrNull(index)
+        val remaining = step?.let {
+            ((roadCue?.remainingM ?: it.distanceM) - it.distanceM * along).coerceAtLeast(0.0)
+        }
+        // Provisional lead of four seconds, bounded to 15–80 m. Only preview a signed
+        // exit while progressing along the approach, never while at a previous junction.
+        val lead = approachSpeedMps?.let { (it * 4.0).coerceIn(15.0, 80.0) }
+        val exit = roadCue?.nextIndex?.takeIf { next ->
+            val alreadyApproaching = current.stage == Stage.GUIDING &&
+                current.route?.requestId == route.requestId && current.announcementIndex == next
+            fraction > 0 && remaining != null && remaining > 0.0 &&
+                (alreadyApproaching || lead != null && remaining <= lead) &&
+                next < route.maneuvers.size && route.maneuvers[next].fromNode in plan.mapRegion?.junctions.orEmpty()
+        }
+        val announcementIndex = exit ?: roadCue?.startIndex ?: index
+        val instruction = when {
+            exit != null -> "At the next junction, " + route.maneuvers[exit].instruction.replaceFirstChar { it.lowercase() }
+            announcementIndex == 0 && skippedDistance > 0.0 -> "Continue on the current road"
+            fraction > 0 && step?.instruction?.startsWith("Turn ", ignoreCase = true) == true ->
+                "Continue on the current road"
+            else -> step?.instruction
+        }
         if (matchedWithImu && !fused()) return pause(Pause.POSITION)
         val satellite = estimator.uiPoseFlow.value.mode == EstimatorMode.SATELLITE_ONLY
         val reliable = current.lastReliableNs?.let(::fresh) == true && estimator.uiPoseFlow.value.authorizesExactManeuver
@@ -373,15 +426,13 @@ internal class TripCoordinator(
         val arrived = index == route.geometryNodes.lastIndex && reliable &&
             consecutive >= quality.recoveryRequiredFixes
         val next = decision.instructionToShow?.takeIf { !arrived && decision.mode == GuidanceMode.ACTIVE }
-            ?.let { Cue(route.requestId, index, it) }
+            ?.let { Cue(route.requestId, announcementIndex, it) }
         if (next != cue) cancelTranslation()
         mutable.value = current.copy(
             translation = current.translation.takeIf { next != null && next == cue },
             stepIndex = index,
             announcementIndex = announcementIndex,
-            nextDistanceM = route.maneuvers.getOrNull(index)?.let {
-                ((roadCue?.remainingM ?: it.distanceM) - it.distanceM * along).coerceAtLeast(0.0)
-            },
+            nextDistanceM = remaining,
             stage = when {
                 arrived -> Stage.ARRIVED
                 decision.mode == GuidanceMode.ACTIVE -> Stage.GUIDING
@@ -403,7 +454,7 @@ internal class TripCoordinator(
         val config = plan.translation ?: return
         val live = mutable.value
         if (live.stage != Stage.GUIDING) return
-        val next = Cue(live.route?.requestId ?: return, progress, live.instruction ?: return)
+        val next = Cue(live.route?.requestId ?: return, live.announcementIndex, live.instruction ?: return)
         if (!config.isOnline()) {
             cancelTranslation()
             if (live.translation != null) mutable.value = live.copy(translation = null)

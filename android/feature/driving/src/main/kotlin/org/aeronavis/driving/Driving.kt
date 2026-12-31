@@ -28,6 +28,7 @@ enum class Condition(val label: String, val message: String) {
     WAITING("Acquiring GPS", "Waiting for a fix"),
     ROUTING("Offline routing", "Finding a route"),
     GOOD("GPS reliable", "On route"),
+    RECOVERING("Guidance paused", "Verifying GPS recovery"),
     WEAK("Weak GPS", "Waiting for GPS"),
     ESTIMATED("Estimated", "Position estimated"),
     FORK("Guidance paused", "Road unclear"),

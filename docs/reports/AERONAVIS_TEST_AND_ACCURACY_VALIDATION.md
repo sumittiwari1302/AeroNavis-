@@ -1,5 +1,50 @@
 # Test and accuracy validation
 
+## Phase 6 guidance and position confidence
+
+### Junctions, voice and recovery checks
+
+At a controlled four-way intersection, `SignedIndiaPackTest.fourWayJunctionPreviewsOnlyTheSelectedExitAndSuppressesStaleTurns` initially saw “Continue on the current road” 22.2 m before the selected turn. The new test checks the selected exit on approach, braking, keeping the correct distance to the junction, one announcement index through the intersection and removal of the turn after passing it. The [coordinator notes](../../android/app/trip/coordinator/README.md) describe the provisional timing assumptions.
+
+Use the isolated debug install described in Phase 5 below. Run stationary with the device unlocked. The audio tests attempt short local speech and a competing focus request. They never change the volume. The GPS test consumes real non-mock fixes and intentionally withholds samples from the estimator for two periods of at least 3.1 seconds. It neither changes the system provider nor measures reception in a real tunnel.
+
+```sh
+runner=org.aeronavis.app.journey.test/androidx.test.runner.AndroidJUnitRunner
+suite=org.aeronavis.app.OfflineMapDeviceTest
+adb -d shell am instrument -w -e audio true -e class "$suite#nativeSpeechStopsWhenConfidenceDrops,$suite#nativeSpeechStopsOnFocusLoss" "$runner"
+adb -d logcat -d -s JourneyAudioTest:I
+adb -d shell am instrument -w -e journey recovery -e class org.aeronavis.app.JourneyDeviceTest#repeatedRecoveryFromLiveSamples "$runner"
+```
+
+The V2153 passed another live stationary continuity run in 93.832 s with 31 new Android reports and 31 new app deliveries. The initial repeated recovery test timed out waiting for a qualifying initial fix despite 96 deliveries. The 10 m reported horizontal accuracy limit was retained. This separate check requires more than the presence of callbacks.
+
+### Phase 6 follow-up on 2027-01-01
+
+On the V2153 (Android 14), the next stationary recovery attempt timed out with zero fresh samples. A later run passed both cycles in 28.241 s, with 18 app deliveries. A repeat passed both cycles in 41.760 s with 30 new deliveries. Each cycle deliberately withheld real observations, verified that the estimator withdrew exact maneuver authority and checked that it recovered only after three distinct qualifying fixes. These are controlled gaps in the estimator input. No natural satellite outage was measured.
+
+The first speech checks timed out waiting for playback. Later runs confirmed both the engine start callback and active Android navigation audio. A focus request alone, even from another UID, failed the one-second interruption check. A diagnostic trace recorded focus gain without a preceding loss callback. The separate instrumentation APK now requests transient focus and starts a 1.5 s silent media track. The receiver is restricted by android.permission.DUMP and is absent from the app. The first version of the standalone receiver failed to load Kotlin Intrinsics. The corrected version runs without that dependency in its separate process. Its first successful stop took 154 ms. The paired rerun passed both tests in 19.712 s.
+
+| Controlled interruption | Last fix to observed playback | Interruption request to observed stop |
+|---|---:|---:|
+| Weak GPS | 562 ms | 69 ms |
+| Competing media playback | 493 ms | 141 ms |
+
+Times include polling and dispatch. Android reported stream volume muting during an earlier run. No microphone or volume changes were used. Playback events do not verify acoustic audibility, pronunciation or behavior with every competing app. Mere focus requests without active playback remain a device-specific limitation.
+
+The final isolated UI rerun initially failed the history-off precondition. The dependent reopen check had no summary to load. After resetting only the disposable test sandbox, the unchanged tests passed the controlled search, paused recovery, arrival and save journey (25.011 s), restart and Room consent checks (3.036 s), and real-service activity recreation with history off (11.679 s). Use a fresh test sandbox and stop if a prerequisite fails.
+
+The final Gradle run passed debug, instrumentation and unsigned release assembly, 37 blocked-network coordinator checks, the host audits and 360 XML test executions (261 distinct cases, no failures or skips). Eight lint reports were clean and both APK baseline checks passed. The delayed-fix test now repeats the gap and independent recovery sequence three times.
+
+### Earlier Phase 6 results
+
+The new `TripCoordinatorTest.delayedFixAfterDeadlineWithdrawsCueBeforeWatchdogRuns` initially failed with `expected PAUSED but was GUIDING`. The sample timestamps were two seconds apart, but the newer observation arrived three seconds after the previous fix. The quality machine had entered recovery while the coordinator retained the prior cue. TripCoordinator now checks elapsed time at delivery, clears the prior guidance and checks the estimator's authority again after sensor processing. The test verifies that a duplicate cannot advance recovery, the last marker stays historical and guidance resumes only after three independent fixes.
+
+The trip owns the local speech choice and the last accepted route and announcement index. `spokenCueSurvivesReattachmentAndExpiresWithoutServiceTick` checks wrong route and step rejection, duplicate suppression and expiry. SpokenGuidance checks for continuing authority during playback. These are software checks of announcement eligibility. See the device follow-up above for playback timing and interruptions.
+
+On the V2153 running Android 14, the isolated Phase 5 save command below passed in 24.187 s with an added 3.1 s observation gap. The controlled replay verified Position unavailable, Verifying GPS recovery, withheld guidance, recovery on the third fix, arrival and summary. The two restart and Room checks passed in 3.253 s. The separate real-service lifecycle command passed in 11.916 s without the optional sustained flag. This run does not measure physical GNSS recovery or driving accuracy.
+
+The initial Gradle run passed debug, instrumentation and unsigned release assembly, 36 coordinator offline tests, the host audits and 359 XML test executions (260 distinct cases, no failures or skips). Eight lint reports were clean after replacing an unobserved Compose state read with the collected trip ID. Both APK baseline checks passed. The existing host JVM native-access warnings remain.
+
 ## Phase 5 navigation journey • trip lifecycle
 
 Live guidance used the GPS test notification. Browse omitted the reason for a failed service launch, and the completion screen labelled every finished trip as stopped. TripService now identifies active guidance. TripController retains launch failures until dismissal and passes interruptions through TripCoordinator to LocalHistory and the completion screen. A confirmed arrival takes precedence over a later interruption.

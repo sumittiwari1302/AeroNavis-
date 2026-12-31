@@ -70,7 +70,7 @@ private fun Directions(view: DrivingView, modifier: Modifier) {
 private fun Status(view: DrivingView, stop: () -> Unit) {
     val color = when (view.condition) {
         Condition.GOOD, Condition.ARRIVED -> green
-        Condition.ESTIMATED, Condition.WEAK -> amber
+        Condition.RECOVERING, Condition.ESTIMATED, Condition.WEAK -> amber
         Condition.WAITING, Condition.ROUTING, Condition.REROUTING -> blue
         else -> red
     }
@@ -91,7 +91,7 @@ private fun Status(view: DrivingView, stop: () -> Unit) {
                             line(7f,12f,11f,16f)
                             line(11f,16f,17f,8f)
                         }
-                        Condition.ESTIMATED, Condition.WAITING, Condition.ROUTING, Condition.REROUTING -> {
+                        Condition.RECOVERING, Condition.ESTIMATED, Condition.WAITING, Condition.ROUTING, Condition.REROUTING -> {
                             line(12f,6f,12f,12f)
                             line(12f,12f,16f,14f)
                         }

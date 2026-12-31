@@ -1,6 +1,14 @@
 # Offline trip coordination · #49
 
-The debug **Preview routes** flow uses the installed signed pilot. Select **Preview route** and then **Start guidance**. Editing either endpoint invalidates the preview. A valid preview fixes the destination and pack identity. Only service GPS callbacks supply the live start. The debug screen shows state and Stop, with no spoken directions.
+The main screen uses a verified local region. The debug **Preview routes** flow uses the installed signed pilot. A preview fixes the destination and pack identity. Service GPS callbacks supply the live start. Spoken directions are opt-in.
+
+## Confidence and turn timing
+
+The coordinator checks the previous observation against elapsed realtime when a callback arrives, including callbacks delivered after the outage deadline but before the service watchdog runs. During recovery, it keeps the last reliable marker historical and removes the turn, translation and distance. Three distinct accepted recovery observations and an unambiguous road match are required to resume exact guidance.
+
+On mapped approaches, the preview uses the next selected route edge at a branching junction. The provisional lead distance is four seconds of measured speed clamped to 15–80 m, with a minimum approach speed of 1.5 m/s. The displayed distance stays tied to the current approach. Once previewed, slowing down does not switch the instruction back. At the junction the same announcement index suppresses a repeat. These thresholds still require field evaluation. No heading or turn direction is synthesized when the pack lacks one.
+
+Android speech is scoped to the active foreground trip. A native queue submission is acknowledged only after the engine signals utterance start. Losing audio focus cancels speech independently of routing. Expired position, a changed cue or a paused journey also cancels playback. The history of spoken steps is in memory and scoped to each route request.
 
 ## Ownership and cancellation
 
