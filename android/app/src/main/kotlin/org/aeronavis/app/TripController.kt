@@ -91,14 +91,24 @@ internal class TripController {
         }
     }
 
+    fun dismissLaunchFailure() {
+        val current = state.value
+        if (current.phase == Phase.BROWSE && current.failed) mutable.value = current.copy(failed = false)
+    }
+
     fun stop(id: String, failed: Boolean = false) {
         if (state.value.id != id) return
         val cleanup = release
         release = null
         val live = coordinator
         coordinator = null
-        mutable.value = if (failed && live == null) TripState(Phase.PREVIEW, failed = true) else TripState(failed = failed)
-        if (live == null) cleanup?.invoke() else live.stop { cleanup?.invoke() }
+        // Attached guidance reports interruptions in the final summary. A failed
+        // launch before attachment has no history capture to produce that summary.
+        mutable.value = when {
+            failed && live == null -> TripState(Phase.PREVIEW, failed = true)
+            else -> TripState(failed = failed && cleanup == null)
+        }
+        if (live == null) cleanup?.invoke() else live.stop(interrupted = failed) { cleanup?.invoke() }
     }
 }
 

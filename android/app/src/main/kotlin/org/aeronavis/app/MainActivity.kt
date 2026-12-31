@@ -113,7 +113,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun LaunchScreen() {
+    internal fun LaunchScreen(startServiceForTrip: (String) -> Unit = ::launchService) {
         MaterialTheme(
             colorScheme = lightColorScheme(
                 primary = Color(0xFF1D4ED8),
@@ -143,6 +143,12 @@ class MainActivity : ComponentActivity() {
                     )
                     when (trip.phase) {
                         Phase.BROWSE -> {
+                            if (trip.failed) {
+                                Text(stringResource(R.string.guidance_launch_failed), color = MaterialTheme.colorScheme.error)
+                                TextButton(onClick = trips::dismissLaunchFailure) {
+                                    Text(stringResource(R.string.dismiss_failure))
+                                }
+                            }
                             val scope = rememberCoroutineScope()
                             var regionQuery by rememberSaveable { mutableStateOf("") }
                             val regionController = remember {
@@ -195,7 +201,7 @@ class MainActivity : ComponentActivity() {
                                         "Center: ${"%.4f".format(Locale.ROOT, vp.centerLat)}, ${"%.4f".format(Locale.ROOT, vp.centerLon)} · ${region.nodeCount} nodes · ${region.directedEdgeCount} directed car edges · ${region.bannedTurnCount} restricted turns · $tileStatus",
                                         style = MaterialTheme.typography.bodySmall,
                                     )
-                                    key(region.digest) { RegionRoute(region) }
+                                    key(region.digest) { RegionRoute(region, startServiceForTrip) }
                                 }
                                 is RegionSelectionState.Loading -> {
                                     Text(stringResource(R.string.no_region), style = MaterialTheme.typography.headlineMedium)
@@ -396,7 +402,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun RegionRoute(region: LoadedIndiaRegion) {
+    private fun RegionRoute(region: LoadedIndiaRegion, startServiceForTrip: (String) -> Unit) {
         var start by remember { mutableStateOf<String?>(null) }
         var end by remember { mutableStateOf<String?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
@@ -467,7 +473,7 @@ class MainActivity : ComponentActivity() {
                         speakLocally = speak
                         val plan = preview.plan.copy(parkedAtNs = if (parked) SystemClock.elapsedRealtimeNanos() else null)
                         trips.startGuidance(plan, lifecycle.currentState == Lifecycle.State.RESUMED,
-                            Dispatchers.Main.immediate, SystemClock::elapsedRealtimeNanos, ::locationAccess)?.let(::launchService)
+                            Dispatchers.Main.immediate, SystemClock::elapsedRealtimeNanos, ::locationAccess)?.let(startServiceForTrip)
                     }
                     Button(onClick = { startDrive(false) }) { Text("Start guidance") }
                     Text("Optional calibration requires a fixed phone mount. Remain parked for 5 seconds, then drive forward.")

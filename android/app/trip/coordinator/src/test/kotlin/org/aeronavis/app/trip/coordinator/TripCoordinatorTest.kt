@@ -719,6 +719,31 @@ class TripCoordinatorTest {
         }
     }
 
+    @Test fun guidanceLaunchFailureBeforeServiceAttachmentRemainsVisibleUntilDismissed() = journey { plan ->
+        val trips = TripController()
+        val id = requireNotNull(trips.startGuidance(plan, true, control, { clock }) { Access.READY })
+        trips.stop(id, failed = true)
+        assertEquals(Phase.BROWSE, trips.state.value.phase)
+        assertTrue(trips.state.value.failed)
+        assertFalse(trips.attach(id) { fail("Late attachment") })
+        trips.dismissLaunchFailure()
+        assertEquals(TripState(), trips.state.value)
+    }
+
+    @Test fun losingAccessRecordsAnInterruptionExactlyOnce() = journey { plan ->
+        val trips = TripController()
+        val id = requireNotNull(trips.startGuidance(plan, true, control, { clock }) { Access.READY })
+        val owner = requireNotNull(trips.activeTrip(id))
+        val receipts = mutableListOf<String>()
+        assertTrue(trips.attach(id) { receipts.add(owner.totals(clock).endReason) })
+        owner.observe("C")
+        owner.state.first { it.stage == Stage.GUIDING }
+        assertFalse(trips.checkAccess(id, Access.DISABLED))
+        trips.stop(id)
+        assertEquals(listOf("Interrupted"), receipts)
+        assertEquals(TripState(), trips.state.value)
+    }
+
     @Test fun stopCleanupPreservesArrivalAndPlannedDistance() = journey { plan ->
         val owner = TripCoordinator("history", plan, control, { clock }, { true })
         owner.observe("C")
@@ -726,6 +751,7 @@ class TripCoordinatorTest {
         owner.observe("A")
         val expected = owner.totals(clock)
         assertTrue(expected.arrived)
+        assertEquals("Arrived", expected.endReason)
         assertNotNull(expected.routeM)
         var captured: TripCoordinator.Totals? = null
         owner.stop { captured = owner.totals(clock) }

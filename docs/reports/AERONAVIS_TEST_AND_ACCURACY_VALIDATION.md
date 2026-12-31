@@ -1,5 +1,48 @@
 # Test and accuracy validation
 
+## Phase 5 navigation journey • trip lifecycle
+
+Live guidance used the GPS test notification. Browse omitted the reason for a failed service launch, and the completion screen labelled every finished trip as stopped. TripService now identifies active guidance. TripController retains launch failures until dismissal and passes interruptions through TripCoordinator to LocalHistory and the completion screen. A confirmed arrival takes precedence over a later interruption.
+
+TripCoordinatorTest covers failure before attachment, late attachment rejection, one completion on access loss and preservation of arrival during cleanup. The Android 36 host build passed debug, unsigned release and debug instrumentation assembly, the coordinator offline suite (34 tests), device and privacy host audits, Gradle test and lint. Gradle XML recorded 357 executions across 258 distinct test names with zero failures, errors or skips. Eight lint reports contained no findings. Both APK baseline checks passed. The temporary SDK warned about missing platform-tools package metadata and desktop SQLite warned about JVM native access.
+
+On 2026-12-31 the V2153 (Android 14) passed both TripServiceDeviceTest checks for history access and notification stop after activity recreation (5.663 s). With airplane mode enabled and Wi-Fi off, all four OfflineMapDeviceTest checks passed (19.572 s) using the signed Delhi lab pack and `-e liveJourney true`. These cover map and route rendering, controlled rerouting and arrival, launch failure dismissal and an interrupted trip summary. The test injects access loss into the controller. It does not validate a real satellite outage or a physical drive. Airplane mode was restored to off.
+
+The separate `foregroundServiceReceivesLiveGps` test with `-e liveGps true` timed out twice waiting for a fix after 120 seconds per attempt (TripServiceDeviceTest.kt:57). During the second attempt Android reported location enabled, the GNSS provider started and an active one-second high-accuracy request for AeroNavis. From about nine seconds into that attempt through cleanup, the system GNSS report count stayed at 637 and the app location count stayed at two. Android logged listener removal.
+
+The third attempt passed with the same timeout and airplane mode off. The instrumented test ran for 5.998 s. Android GNSS reports increased from 637 to 638 and AeroNavis location deliveries from two to three. The provider stopped after cleanup. This verifies a live GPS callback on the V2153. It does not establish the cause of the earlier timeouts, positioning accuracy, sustained tracking or mounted-car performance.
+
+### Phase 5 extended device checks
+
+The opt-in debug package `org.aeronavis.app.journey` isolates the test pack, permissions and Room database. Use a fresh isolated install with the signed Delhi lab directory. Never run the history-writing test on a user's normal installation. From `android/` run these in order with a single unlocked test phone connected.
+
+```sh
+./gradlew -PosmLabDirectory="$LAB" -PisolatedJourney=true :app:assembleDebug :app:assembleDebugAndroidTest
+adb -d install -r -t app/build/outputs/apk/debug/app-debug.apk
+adb -d install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+runner=org.aeronavis.app.journey.test/androidx.test.runner.AndroidJUnitRunner
+suite=org.aeronavis.app.JourneyDeviceTest
+adb -d shell am instrument -w -e journey save -e class "$suite#searchPreviewArriveAndSave" "$runner"
+adb -d shell am force-stop org.aeronavis.app.journey
+adb -d shell am instrument -w -e journey reopen -e class "$suite#reopenAfterRestartAndDelete,org.aeronavis.app.HistoryDeviceTest" "$runner"
+adb -d shell am instrument -w -e journey live -e class "$suite#realServiceSurvivesRecreation" "$runner"
+adb -d shell am instrument -w -e journey live -e sustained true -e class "$suite#realServiceSurvivesRecreation" "$runner"
+```
+
+On the V2153, the test imported a signed pack through IndiaRegionController, selected it in Browse, searched Punjab Bhawan and Copernicus Marg, and checked the 35 m preview. The controlled run replaced service launch with a trip attachment and supplied six timed road-point observations to TripController. It confirmed the selected route, arrival, the completion screen after Stop and one saved Arrived summary (19.479 s). A fresh process displayed the summary, deleted it and disabled history. The separate Room consent and delayed-write regression also passed (two tests in 3.275 s). Early test harness errors involved scrolling a fixed Back button and replacing an active Compose root. The corrected test clicks Back directly and disposes the prior composition before installing the replay content.
+
+The real foreground service test with history disabled passed in 9.818 s. It used the same search and preview, preserved the trip owner across activity recreation, stopped via the UI and verified no saved summary. Neither test simulates Android system GPS or proves real-world arrival. Pack selection through the Android file picker remains outside this test.
+
+With airplane mode on and Wi-Fi off, the controlled arrival ran again in 18.798 s and both post-restart and Room tests passed in 3.208 s. Airplane mode was restored to off. The standard debug, instrumentation and unsigned release builds, 34 coordinator offline checks, host audits, 357 Gradle XML executions (258 distinct cases), eight lint reports and debug and release APK baseline checks passed again. SQLite and Skiko emitted JVM native-access warnings.
+
+The additional stationary continuity check requires at least 25 distinct fresh callback timestamps spanning at least 30 seconds with no observed gap above three seconds within 150 seconds. This is a diagnostic threshold chosen for the nominal one-second request. The watermark includes weak observations, so passing would establish delivery only. The first attempt received no timestamps. During the second, Android reported 23 app deliveries and the coordinator observed 23 timestamps. Both timed out. GNSS reports stopped increasing during the second attempt. The cause remains undetermined.
+
+The third 150 s check after restoring connectivity also timed out with zero new timestamps. Between roughly 42 s and 118 s, Android satellite status messages increased from 79,179 to 81,447 while messages for satellites used in a fix stayed at 10,284. Location reports remained at 663 for the full run. The provider stopped after cleanup. Retest the sustained command stationary under unobstructed sky. If repeated open-sky tests fail, compare against a second handset before attributing the issue to the app or receiver.
+
+On the fourth attempt, Android GNSS reports rose from 663 to 685 and the isolated app's delivery count rose from 23 to 45. The coordinator observed 22 distinct timestamps. All three counts agree, but the 150 s check failed to reach 25 observations spanning 30 s. No location report was added during the first 49 s of provider activity.
+
+The fifth attempt passed the unchanged stationary continuity check on the V2153 in 45.389 s including setup and teardown. Android GNSS reports rose from 685 to 716 and app deliveries from 45 to 76. The test observed at least 25 distinct timestamps spanning at least 30 s with no observed gap above three seconds, then verified manual stop and no saved history. The provider stopped after cleanup. This is one passing run after four failures. Repeatability, position accuracy and moving vehicle guidance remain unverified.
+
 ## Phase 4 offline routing and road matching
 
 TripCoordinatorTest.rejoiningViaDifferentApproachCannotResumeProhibitedTurn reproduced a forbidden turn after rejoining a route. The initial C → A route was legal from a standing start. After two D → C projections and three fixes at C, the old coordinator returned GUIDING on C → A despite the D → C → A prohibition. The updated coordinator withholds the cue, requests a new route with the incoming edge and receives C → B → A. LocalCarRouter also checks the incoming edge against car-accessible directed edges and rejects worker replies that violate the first turn. Plain previews have no observed approach.

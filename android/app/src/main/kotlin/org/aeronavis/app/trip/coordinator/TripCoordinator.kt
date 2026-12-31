@@ -153,7 +153,9 @@ internal class TripCoordinator(
     private data class Cue(val request: Long, val index: Int, val text: String)
     val startedAt = now()
     private var lastObservation = -1L
-    private var lastCallbackTime = -1L
+    // Monotonic callback watermark, including weak fixes. Does not imply a trusted pose.
+    internal var lastCallbackTime = -1L
+        private set
     private data class Origin(val from: String, val to: String?, val incomingFrom: String?)
     private var lastMatch: Origin? = null
     private var routeApproach: String? = null
@@ -173,7 +175,15 @@ internal class TripCoordinator(
     private var lastGood: Long? = null
 
     data class Totals(val trackedM: Double, val unknownMs: Long, val outageMs: Long,
-        val maxBoundM: Double?, val routeM: Double?, val arrived: Boolean)
+        val maxBoundM: Double?, val routeM: Double?, val arrived: Boolean,
+        val interrupted: Boolean = false
+    ) {
+        val endReason get() = when {
+            arrived -> "Arrived"
+            interrupted -> "Interrupted"
+            else -> "Stopped"
+        }
+    }
 
     private fun lostUntil(time: Long) = lastGood?.let {
         (time - it - quality.outageTimeoutNs).coerceAtLeast(0)
@@ -483,10 +493,11 @@ internal class TripCoordinator(
             reason = reason)
     }
 
-    fun stop(detach: () -> Unit) {
+    fun stop(interrupted: Boolean = false, detach: () -> Unit) {
         if (stopped) return
         // Detach reads the receipt after STOPPED clears the route and last location.
-        finalTotals = totals(now())
+        val receipt = totals(now())
+        finalTotals = receipt.copy(interrupted = interrupted && !receipt.arrived)
         stopped = true
         mutable.value = Journey(id, plan.pack, Stage.STOPPED, diagram = plan.diagram)
         cancelPending()

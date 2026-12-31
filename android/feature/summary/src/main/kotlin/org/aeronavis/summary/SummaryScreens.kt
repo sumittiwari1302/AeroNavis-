@@ -58,7 +58,12 @@ fun TripCompletionSummaryScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = if (state.tripStopped) "Trip stopped" else "Trip active",
+            text = when {
+                !state.tripStopped -> "Trip active"
+                state.endReason == "Arrived" -> "Destination reached"
+                state.endReason == "Interrupted" -> "Trip interrupted"
+                else -> "Trip stopped"
+            },
             style = MaterialTheme.typography.headlineSmall
         )
         Text(

@@ -19,6 +19,9 @@
   <string name="keep_preview">Keep manual preview</string>
   <string name="confirm">Start GPS test</string>
   <string name="starting">Starting GPS…</string>
+  <string name="navigation_running">Offline navigation running. Open AeroNavis for guidance status.</string>
+  <string name="guidance_launch_failed">Guidance could not start. Check precise location access and device location, then retry from the route preview.</string>
+  <string name="dismiss_failure">Dismiss</string>
   <string name="tracking">GPS test running. Guidance is unavailable.</string>
   <string name="callback_received">GPS update received. Accuracy has not been validated.</string>
   <string name="stop">Stop</string>

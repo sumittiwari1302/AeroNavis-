@@ -65,6 +65,10 @@ android {
     }
     buildTypes.named("debug") {
         providers.gradleProperty("osmLabDirectory").orNull?.let { path ->
+            // Private sandbox for opt-in tests that write history across process restarts.
+            if (providers.gradleProperty("isolatedJourney").orNull == "true") {
+                applicationIdSuffix = ".journey"
+            }
             val lab = file(path)
             val key = lab.resolve("publisher.spki").readText().trim()
             require(key.matches(Regex("[A-Za-z0-9+/]+={0,2}")))

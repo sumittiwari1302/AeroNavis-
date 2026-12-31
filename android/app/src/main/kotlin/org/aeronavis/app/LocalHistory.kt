@@ -51,7 +51,7 @@ internal object LocalHistory {
     fun finish(capture: Capture, time: Long, totals: TripCoordinator.Totals) {
         val metrics = TripStopMetrics(System.currentTimeMillis(),time,totals.trackedM,0.0,
             totals.unknownMs,totals.outageMs,totals.maxBoundM,
-            if (totals.arrived) "Arrived" else "Stopped",totals.routeM)
+            totals.endReason,totals.routeM)
         io.launch {
             try {
                 val start = capture.start.await()

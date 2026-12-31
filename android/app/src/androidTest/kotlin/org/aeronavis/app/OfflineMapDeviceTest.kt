@@ -1,6 +1,13 @@
 package org.aeronavis.app
 
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
 import android.graphics.RectF
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import android.os.SystemClock
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +68,52 @@ class OfflineMapDeviceTest {
     }
 
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun failedGuidanceLaunchExplainsReturnToBrowse() = withDelhi { region ->
+        val preview = requireNotNull(region.preview("9006449827", "6345186416"))
+        ui.runOnIdle {
+            val id = requireNotNull(trips.startGuidance(preview.plan, true, Dispatchers.Main.immediate,
+                SystemClock::elapsedRealtimeNanos) { Access.READY })
+            trips.stop(id, failed = true)
+        }
+        ui.onNodeWithText("Guidance could not start", substring = true).assertExists()
+        ui.onNodeWithText("Dismiss").performScrollTo().performClick()
+        ui.onNodeWithText("Guidance could not start", substring = true).assertDoesNotExist()
+    }
+
+    /** Exercise real service teardown without changing system permissions or saving test history. */
+    @Test fun guidanceInterruptionShowsSummary() = withDelhi { region ->
+        assumeTrue(InstrumentationRegistry.getArguments().getString("liveJourney") == "true")
+        val app = ui.activity.applicationContext
+        assumeTrue(!runBlocking { LocalHistory.open(app).settingsState.historyEnabled })
+        val manager = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        fun notices() = manager.activeNotifications.filter { it.notification.channelId == TRIP_CHANNEL }
+        val preview = requireNotNull(region.preview("9006449827", "6345186416"))
+        val id = ui.runOnIdle {
+            requireNotNull(trips.startGuidance(preview.plan, true, Dispatchers.Main.immediate,
+                SystemClock::elapsedRealtimeNanos, ui.activity::locationAccess))
+        }
+        try {
+            ui.runOnIdle {
+                ui.activity.startForegroundService(Intent(ui.activity, TripService::class.java).apply {
+                    action = TripService.START
+                    putExtra(TripService.EXTRA_ID, id)
+                })
+            }
+            ui.waitUntil(15000) { trips.state.value.phase == Phase.ACTIVE && notices().size == 1 }
+            val text = notices().single().notification.extras.getCharSequence(Notification.EXTRA_TEXT)
+            assertTrue(text.toString().contains("Offline navigation"))
+            ui.runOnIdle { trips.checkAccess(id, Access.DISABLED) }
+            ui.waitUntil(10000) {
+                notices().isEmpty() && ui.onAllNodesWithText("Trip interrupted").fetchSemanticsNodes().isNotEmpty()
+            }
+            assertEquals("Interrupted", LocalHistory.completion.value?.endReason)
+            ui.onNodeWithText("Done").performScrollTo().performClick()
+            ui.onNodeWithText("Trip history and privacy").assertExists()
+        } finally {
+            ui.runOnIdle { trips.stop(id) }
+        }
+    }
 
     @Test fun signedDelhiRoadsAndRouteAreRendered() = withDelhi { region ->
         val preview = requireNotNull(region.preview("9006449827", "6345186416"))

@@ -107,7 +107,7 @@ class TripService : Service() {
         if (!trips.attach(id, cleanup)) return
         owner = id
         try {
-            startForeground(NOTICE, notification(id), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            startForeground(NOTICE, notification(id, live != null), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             worker?.start()
             if (worker != null) {
                 sensorHandler = Handler(worker.looper)
@@ -124,7 +124,7 @@ class TripService : Service() {
         }
     }
 
-    private fun notification(id: String): Notification {
+    private fun notification(id: String, guidance: Boolean): Notification {
         val channel = NotificationChannel(
             TRIP_CHANNEL, getString(R.string.trip_channel), NotificationManager.IMPORTANCE_LOW,
         )
@@ -141,7 +141,7 @@ class TripService : Service() {
         return Notification.Builder(this, TRIP_CHANNEL)
             .setSmallIcon(R.drawable.ic_direction)
             .setContentTitle(getString(R.string.app_name))
-            .setContentText(getString(R.string.tracking))
+            .setContentText(getString(if (guidance) R.string.navigation_running else R.string.tracking))
             .setContentIntent(PendingIntent.getActivity(
                 this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE,
