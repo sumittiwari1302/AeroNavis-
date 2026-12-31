@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.aeronavis.core.voice.VoiceLanguage
+import com.aeronavis.core.voice.VoiceGateway
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.AndroidViewModel
@@ -69,15 +70,22 @@ class PreviewActivity : ComponentActivity() {
                 val language = deviceTranslationLanguage()
                 var speak by remember { mutableStateOf(false) }
                 val proxy = BuildConfig.VOICE_PROXY_ORIGIN
+                var token by remember { mutableStateOf("") }
+                val gateway = remember(proxy, token) {
+                    if (proxy.isEmpty() || !VoiceGateway.validToken(token)) null else VoiceGateway(proxy, token)
+                }
                 fun start(parkedAtNs: Long? = null) {
                     model.requestStartGuidance(
-                        currentLocationRequirement(), state.route?.requestId, language.takeIf { translate }, parkedAtNs
+                        currentLocationRequirement(), state.route?.requestId, language.takeIf { translate }, gateway, parkedAtNs
                     ) { lifecycle.currentState == Lifecycle.State.RESUMED }
                 }
                 if (journey != null) {
-                    if (speak) SpokenGuidance(journey, proxy)
+                    if (speak) SpokenGuidance(journey, gateway?.speech) { online() }
                     ActiveDrive(journey)
                 } else if (!historyPanel()) PreviewScreen(state, beforeStart = {
+                    if (proxy.isNotEmpty()) {
+                        GatewayCredential(proxy, token) { token = it }
+                    }
                     if (state.routePhase == PreviewPhase.READY) {
                         androidx.compose.material3.TextButton(onClick = { start(SystemClock.elapsedRealtimeNanos()) }) {
                             androidx.compose.material3.Text(
@@ -85,13 +93,13 @@ class PreviewActivity : ComponentActivity() {
                             )
                         }
                         androidx.compose.material3.TextButton(onClick = { speak = !speak }) {
-                            androidx.compose.material3.Text(if (speak) "Mute directions" else if (proxy.isEmpty())
+                            androidx.compose.material3.Text(if (speak) "Mute directions" else if (gateway == null)
                                 "Speak directions locally" else "Speak directions via Sarvam when online or locally offline")
                         }
-                    } else if (proxy.isNotEmpty()) VoiceQuery(proxy, language) {
+                    } else if (gateway != null) VoiceQuery(gateway, language) {
                         model.confirmVoiceQuery(it)
                     }
-                    if (language != null && state.routePhase == PreviewPhase.READY) {
+                    if (gateway != null && language != null && state.routePhase == PreviewPhase.READY) {
                         TranslationOption(language, translate) { translate = it }
                     }
                 }) { action ->
@@ -242,7 +250,7 @@ class PreviewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun requestStartGuidance(
         access: LocationRequirement, requestId: Long?, language: VoiceLanguage?,
-        parkedAtNs: Long?, visible: () -> Boolean
+        gateway: VoiceGateway?, parkedAtNs: Long?, visible: () -> Boolean
     ) {
         val ctrl = controller ?: return
         val repo = repository ?: return
@@ -268,7 +276,7 @@ class PreviewModel(private val app: Application) : AndroidViewModel(app) {
                 val plan = graph.plan(ctrl.state.value, requestId) {
                     try { acquired.close() } finally { done.complete(Unit) }
                 } ?: error("Preview changed")
-                val configured = plan.copy(translation = language?.let { app.tripTranslation(it) }, parkedAtNs = parkedAtNs)
+                val configured = plan.copy(translation = gateway?.let { session -> language?.let { app.tripTranslation(it, session) } }, parkedAtNs = parkedAtNs)
                 val id = trips.startGuidance(configured, visible(), Dispatchers.Main.immediate,
                     SystemClock::elapsedRealtimeNanos, app::locationAccess) ?: return@launch
                 handedOff = true

@@ -14,7 +14,10 @@ from ml.scripts.export.compatibility import validate_compatibility_manifest
 
 
 def _finite(value: object) -> bool:
-    return isinstance(value, Real) and not isinstance(value, bool) and isfinite(value)
+    try:
+        return isinstance(value, Real) and not isinstance(value, bool) and isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _artifact_ok(model_id: str, manifest: dict | None, artifact: bytes | None) -> bool:
@@ -25,6 +28,7 @@ def _artifact_ok(model_id: str, manifest: dict | None, artifact: bytes | None) -
                 or manifest["runtime"] != "litert_cpu_int8"
                 or manifest["promotion_status"] != "ELIGIBLE_FOR_ANDROID_GATE_41"
                 or manifest["input_domain"] != "normalized_vehicle_flu_100hz"
+                or not manifest["model_version"].strip()
                 or "synthetic" in manifest["model_version"].lower()
                 or len(bytes.fromhex(manifest["source_checkpoint_sha256"])) != 32
                 or not validate_compatibility_manifest(manifest, artifact)[0]):
@@ -36,7 +40,9 @@ def _artifact_ok(model_id: str, manifest: dict | None, artifact: bytes | None) -
         (out,) = interpreter.get_output_details()
         for actual, key in ((inp, "input_tensor"), (out, "output_tensor")):
             spec = manifest[key]
-            if list(actual["shape"]) != spec["shape"] or actual["dtype"] != np.int8:
+            if (list(actual["shape"]) != spec["shape"]
+                    or list(actual["shape_signature"]) != spec["shape"]
+                    or actual["dtype"] != np.int8):
                 return False
             scale, zero = actual["quantization"]
             if not scale > 0 or not np.isfinite(scale) or zero != spec["quantization"]["zero_point"] or scale != spec["quantization"]["scale"]:
@@ -46,7 +52,8 @@ def _artifact_ok(model_id: str, manifest: dict | None, artifact: bytes | None) -
         output = interpreter.get_tensor(out["index"])
         if output.shape != (1, 2):
             return False
-        delta, sigma = (output[0].astype(float) - zero) * scale
+        output_scale, output_zero = out["quantization"]
+        delta, sigma = (output[0].astype(float) - output_zero) * output_scale
         return bool(-30 <= delta <= 30 and 0.01 <= sigma <= 20)
     except (ImportError, RuntimeError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         return False
@@ -109,14 +116,19 @@ def evaluate_promotion_gate(
         return omit("INVALID_METADATA")
     if (type(min_trips) is not int or min_trips < 5 or not _finite(min_coverage) or not 0.95 <= min_coverage <= 1
             or not _finite(max_latency_ms) or not 0 < max_latency_ms <= 15
+            or type(seed) is not int or seed < 0
             or type(bootstrap_samples) is not int or bootstrap_samples < 2000):
         return omit("INVALID_POLICY")
+    if not isinstance(trips, list):
+        return omit("INVALID_ROSTER")
     if holdout_certifiable is not True:
         reasons.append("HOLDOUT_NOT_CERTIFIABLE_OR_UNCOLLECTED")
     if len(trips) < min_trips:
         reasons.append(f"INSUFFICIENT_TRIPS ({len(trips)} < {min_trips})")
     if not _finite(p95_cpu_latency_ms) or not 0 < p95_cpu_latency_ms <= max_latency_ms:
-        reasons.append(f"LATENCY_BUDGET_FAILED ({p95_cpu_latency_ms} ms > {max_latency_ms} ms)")
+        reasons.append(f"LATENCY_BUDGET_FAILED (requires positive latency <= {max_latency_ms} ms)")
+        if not _finite(p95_cpu_latency_ms):
+            p95_cpu_latency_ms = None
 
     if not trips:
         return CandidateDecision(

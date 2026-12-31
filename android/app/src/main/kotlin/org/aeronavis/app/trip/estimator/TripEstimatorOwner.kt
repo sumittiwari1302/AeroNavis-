@@ -55,7 +55,7 @@ class TripEstimatorOwner(
     private var headingInitialized = false
     private var latestReasons = linkedSetOf(EstimatorReason.NO_GNSS_FIX)
 
-    var counters = EstimatorCounters()
+    @Volatile var counters = EstimatorCounters()
         private set
 
     private val uiFlow = MutableStateFlow(

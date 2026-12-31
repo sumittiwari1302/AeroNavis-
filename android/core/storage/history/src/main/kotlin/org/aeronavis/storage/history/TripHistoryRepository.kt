@@ -71,16 +71,19 @@ class TripHistoryRepository(
             metrics.plannedDistanceM?.let { !it.isFinite() || it < 0 } == true
         ) return SaveResult.StorageFailed("Invalid trip metrics")
         val elapsedMs = (metrics.stopElapsedNs - capture.startElapsedNs) / 1_000_000L
-        val clampedEstimated = metrics.estimatedM.coerceIn(0.0, metrics.trackedM.coerceAtLeast(0.0))
+        // Outage and unknown time may overlap, but neither can exceed the trip.
+        if (metrics.trackedM < 0 || metrics.estimatedM !in 0.0..metrics.trackedM ||
+            metrics.unknownMs !in 0..elapsedMs || metrics.outageMs !in 0..elapsedMs
+        ) return SaveResult.StorageFailed("Inconsistent trip metrics")
         val entity = NavigationSessionEntity(
             sessionId = capture.sessionId,
             mode = capture.mode,
             startUtcMs = capture.startUtcMs,
             elapsedMs = elapsedMs,
-            trackedM = metrics.trackedM.coerceAtLeast(0.0),
-            estimatedM = clampedEstimated,
-            unknownMs = metrics.unknownMs.coerceAtLeast(0L),
-            outageMs = metrics.outageMs.coerceAtLeast(0L),
+            trackedM = metrics.trackedM,
+            estimatedM = metrics.estimatedM,
+            unknownMs = metrics.unknownMs,
+            outageMs = metrics.outageMs,
             maxBoundM = metrics.maxBoundM,
             endReason = metrics.endReason,
             expiresAtUtcMs = metrics.stopUtcMs + THIRTY_DAYS_MS,

@@ -15,6 +15,11 @@ import org.aeronavis.app.trip.coordinator.TripCoordinator
 import org.aeronavis.storage.history.*
 import org.aeronavis.summary.*
 
+internal fun openHistoryDatabase(app: Context, name: String): HistoryDatabase =
+    Room.databaseBuilder(app, HistoryDatabase::class.java, name)
+        .addMigrations(HISTORY_MIGRATION_1_2)
+        .setDriver(BundledSQLiteDriver()).build()
+
 internal object LocalHistory {
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val show = MutableStateFlow(false)
@@ -25,9 +30,7 @@ internal object LocalHistory {
 
     @Synchronized private fun repository(app: Context): TripHistoryRepository {
         repository?.let { return it }
-        val db = Room.databaseBuilder(app, HistoryDatabase::class.java, "history.db")
-            .addMigrations(HISTORY_MIGRATION_1_2)
-            .setDriver(BundledSQLiteDriver()).build()
+        val db = openHistoryDatabase(app, "history.db")
         return TripHistoryRepository(db.historyDao()).also { repository = it }
     }
 
@@ -35,14 +38,13 @@ internal object LocalHistory {
 
     data class Capture(val app: Context, val id: String, val start: Deferred<ActiveTripCapture>)
 
-    fun begin(app: Context, id: String): Capture {
-        val utc = System.currentTimeMillis()
-        val time = SystemClock.elapsedRealtimeNanos()
+    fun begin(app: Context, id: String, time: Long): Capture {
+        val utc = System.currentTimeMillis() - (SystemClock.elapsedRealtimeNanos() - time) / 1_000_000
         latest = id
         completion.value = null
         error.value = false
         return Capture(app,id,io.async {
-            repository(app).beginTrip("Satellite pilot",utc,time).copy(sessionId = id)
+            repository(app).beginTrip("Offline guidance",utc,time).copy(sessionId = id)
         })
     }
 

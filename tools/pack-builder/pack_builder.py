@@ -8,6 +8,7 @@ import hmac
 import json
 import shutil
 import sys
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -28,6 +29,18 @@ REQUIRED_ASSETS = {
     "maneuver_text": "routing/maneuvers_en.json",
     "license_credits": "ATTRIBUTION.txt",
 }
+
+
+INDIA_FORMAT = "india-car-graph-v1"
+INDIA_ASSETS = {"graph": "graph.json", "tiles": "tiles.mbtiles", "license_credits": "ATTRIBUTION.txt"}
+
+
+def _inventory(graph_format: str) -> dict[str, str]:
+    if graph_format == INDIA_FORMAT:
+        return INDIA_ASSETS
+    if graph_format == "synthetic-car-graph-v1":
+        return REQUIRED_ASSETS
+    raise IncompatiblePackError("Unknown graph format")
 
 
 class PackVerificationError(Exception):
@@ -76,10 +89,6 @@ class TestHmacSigner:
         return hmac.compare_digest(expected, signature)
 
 
-def _sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
 def build_deterministic_pack(
     input_dir: Path,
     output_dir: Path,
@@ -87,6 +96,7 @@ def build_deterministic_pack(
     signer: ManifestSigner,
 ) -> Path:
     """Package all required assets deterministically and write signed manifest."""
+    inventory = INDIA_ASSETS if metadata["graph_format"] == INDIA_FORMAT else REQUIRED_ASSETS
     if output_dir.exists():
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -94,21 +104,23 @@ def build_deterministic_pack(
     assets_meta: dict[str, dict[str, Any]] = {}
     expanded_size = 0
 
-    for asset_key in sorted(REQUIRED_ASSETS):
-        rel_path = REQUIRED_ASSETS[asset_key]
+    for asset_key in sorted(inventory):
+        rel_path = inventory[asset_key]
         src = input_dir / rel_path
         if not src.is_file():
             raise MissingAssetError(f"Missing required input asset '{asset_key}': {rel_path}")
-        raw = src.read_bytes()
         dst = output_dir / rel_path
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(raw)
+        shutil.copyfile(src, dst)
+        size = dst.stat().st_size
+        with dst.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
         assets_meta[asset_key] = {
             "path": rel_path,
-            "sha256": _sha256_bytes(raw),
-            "bytes": len(raw),
+            "sha256": digest,
+            "bytes": size,
         }
-        expanded_size += len(raw)
+        expanded_size += size
 
     manifest = {
         "schema_version": SCHEMA_VERSION,
@@ -129,6 +141,17 @@ def build_deterministic_pack(
     sig = signer.sign(canonical)
     (output_dir / "manifest.sig").write_text(sig + "\n", encoding="utf-8")
     return output_dir
+
+
+def write_india_archive(pack_dir: Path, destination: Path, signer: ManifestSigner) -> str:
+    """Verify the signed India profile and return its deterministic catalog ZIP digest."""
+    verify_pack(pack_dir, signer, INDIA_FORMAT)
+    with zipfile.ZipFile(destination, "x") as archive:
+        for name in sorted([*INDIA_ASSETS.values(), "manifest.json", "manifest.sig"]):
+            with (pack_dir / name).open("rb") as source, archive.open(zipfile.ZipInfo(name), "w") as target:
+                shutil.copyfileobj(source, target)
+    with destination.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def verify_pack(
@@ -154,15 +177,21 @@ def verify_pack(
         raise IncompatiblePackError(f"Incompatible graph_format: {manifest.get('graph_format')}")
 
     assets = manifest.get("assets", {})
-    for asset_key in REQUIRED_ASSETS:
+    inventory = _inventory(expected_graph_format)
+    if set(assets) != set(inventory):
+        raise MissingAssetError("Incorrect asset inventory")
+    for asset_key in inventory:
         if asset_key not in assets:
             raise MissingAssetError(f"Missing asset entry in manifest: {asset_key}")
         entry = assets[asset_key]
-        asset_path = pack_dir / entry["path"]
+        if entry["path"] != inventory[asset_key]:
+            raise IncompatiblePackError(f"Unexpected asset path for {asset_key}")
+        asset_path = pack_dir / inventory[asset_key]
         if not asset_path.is_file():
             raise MissingAssetError(f"Missing asset file: {entry['path']}")
-        raw = asset_path.read_bytes()
-        if len(raw) != entry["bytes"] or _sha256_bytes(raw) != entry["sha256"]:
+        with asset_path.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if asset_path.stat().st_size != entry["bytes"] or digest != entry["sha256"]:
             raise ChecksumMismatchError(f"Digest or size mismatch for asset '{asset_key}'")
 
     return manifest

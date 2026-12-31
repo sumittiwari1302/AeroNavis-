@@ -41,7 +41,7 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.enterContext(patch.dict("os.environ", {"VOICE_GATEWAY_TOKEN": "x" * 32}))
-        self.enterContext(patch.object(proxy, "_calls", proxy.deque()))
+        self.enterContext(patch.object(proxy, "_rate_limiter", proxy.SlidingWindowRateLimiter()))
         self.calls = []
         self.code = "en-IN"
         self.clip = fixture_wav()
@@ -120,6 +120,21 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
                 "/api/v1/voice/transcribe", files={"file": ("query.wav", self.audio, "audio/wav")}
             )
             self.assertEqual(transcript.status_code, 502)
+
+    async def test_conflicting_credentials_and_invalid_unicode(self):
+        token = "x" * 32
+        with patch.dict("os.environ", {"VOICE_GATEWAY_TOKENS": f"second:{token}"}):
+            self.assertFalse(proxy._configured_tokens())
+        response = await self.client.post(
+            "/api/v1/voice/translate",
+            headers=[("authorization", f"Bearer {token}"), ("authorization", "other")],
+            json={"text": "test", "target_language_code": "hi-IN"},
+        )
+        self.assertEqual(response.status_code, 401)
+        with self.assertRaises(proxy.HTTPException) as caught:
+            proxy._response(bytearray(br'{"translated_text":"\ud800"}'), "translated_text")
+        self.assertEqual(caught.exception.status_code, 502)
+        self.assertFalse(self.calls)
 
     async def test_admission_and_upstream_failures(self):
         url = "/api/v1/voice/translate"
@@ -221,6 +236,8 @@ class MatrixTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 400)
         for mime, data, status in [
             ("audio/wav", b"", 400),
+            ("audio/wav", b"RIFFbroken", 415),
+            ("audio/x-wav", self.audio[:-3], 415),
             ("text/plain", b"sample", 415),
             ("audio/wav", b"x" * (proxy.MAX_AUDIO_BYTES + 1), 413),
         ]:

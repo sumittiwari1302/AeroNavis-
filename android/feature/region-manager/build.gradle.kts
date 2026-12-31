@@ -12,6 +12,7 @@ java { targetCompatibility = JavaVersion.VERSION_17 }
 dependencies {
     compileOnly("org.jetbrains.compose.runtime:runtime-desktop:1.8.2")
     api(project(":core:storage:regions"))
+    implementation("androidx.sqlite:sqlite-bundled:2.5.2")
     api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     implementation("com.google.code.gson:gson:2.11.0")
     testImplementation("junit:junit:4.13.2")

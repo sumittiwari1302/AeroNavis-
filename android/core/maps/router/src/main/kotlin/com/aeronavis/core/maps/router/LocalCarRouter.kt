@@ -22,7 +22,7 @@ class LocalCarRouter(
         ("$previous->$via" to "$via->$next") in bannedTurns
 
     private fun GraphEdge.toManeuver() =
-        Maneuver("Proceed from $from to $to", distanceM, from, to)
+        Maneuver(instruction ?: "Proceed from $from to $to", distanceM, from, to)
 
     /** Check the worker reply against this graph, including parallel edge costs. */
     fun accepts(request: RouteRequest, result: RouteResult): Boolean {
@@ -30,6 +30,7 @@ class LocalCarRouter(
         if (result.status != RouteStatus.SUCCESS || result.tripId != request.tripId ||
             result.regionVersion != request.regionVersion || result.requestId != request.requestId ||
             path.firstOrNull() != request.startNode || path.lastOrNull() != request.endNode ||
+            (request.firstHop != null && path.getOrNull(1) != request.firstHop) ||
             request.startNode !in nodes || path.size != result.maneuvers.size + 1 ||
             !result.totalDistanceM.isFinite()) return false
 
@@ -70,11 +71,12 @@ class LocalCarRouter(
                 return RouteResult(request.tripId, request.requestId, request.regionVersion, RouteStatus.SUPERSEDED_CANCELLED)
             val (u, d) = pq.remove()
             if (d != dist[u]) continue
-            if (u.node == request.endNode) {
+            if (u.node == request.endNode && (u != start || request.firstHop == null)) {
                 end = u
                 break
             }
             for (edge in adj[u.node].orEmpty()) {
+                if (u == start && request.firstHop != null && edge.to != request.firstHop) continue
                 val incoming = u.via
                 if (incoming != null && forbidden(incoming.from, u.node, edge.to)) continue
                 val next = Arrival(edge.to, edge)

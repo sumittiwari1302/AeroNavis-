@@ -52,6 +52,17 @@ public final class RegionTransfer {
 
     public Staged stage(Request request, ArchiveSource source, BooleanSupplier cancelled,
                         Consumer<Progress> progress) throws Failure {
+        return stage(request, source, cancelled, progress, null);
+    }
+
+    public Staged stageIndia(Request request, ArchiveSource source, BooleanSupplier cancelled,
+                             String archiveDigest) throws Failure {
+        if (archiveDigest == null || !archiveDigest.matches("[0-9a-f]{64}")) throw new Failure(Code.DIGEST);
+        return stage(request, source, cancelled, ignored -> {}, archiveDigest);
+    }
+
+    private Staged stage(Request request, ArchiveSource source, BooleanSupplier cancelled,
+                         Consumer<Progress> progress, String archiveDigest) throws Failure {
         Path work = root.resolve(request.region()).resolve(request.version());
         try {
             Files.createDirectories(root);
@@ -69,7 +80,7 @@ public final class RegionTransfer {
             try (FileChannel channel = FileChannel.open(work.resolve("lock"), CREATE, WRITE);
                  FileLock lock = channel.tryLock()) {
                 if (lock == null) throw new Failure(Code.BUSY);
-                return run(work, request, source, cancelled, progress);
+                return run(work, request, source, cancelled, progress, archiveDigest);
             }
         } catch (OverlappingFileLockException busy) {
             throw new Failure(Code.BUSY);
@@ -79,12 +90,14 @@ public final class RegionTransfer {
     }
 
     private Staged run(Path work, Request req, ArchiveSource source, BooleanSupplier cancelled,
-                       Consumer<Progress> progress) throws IOException, Failure {
+                       Consumer<Progress> progress, String archiveDigest) throws IOException, Failure {
         Path part = work.resolve("archive.part");
         Path checkpoint = work.resolve("checkpoint");
         Path unpack = work.resolve("unpack");
         Path staged = work.resolve("verified");
-        if (Files.exists(staged)) throw new Failure(Code.BUSY);
+        // India installs are serialized through activation. A leftover stage is uncommitted.
+        if (archiveDigest != null) removeTree(staged);
+        else if (Files.exists(staged)) throw new Failure(Code.BUSY);
         removeTree(unpack);
         Files.deleteIfExists(work.resolve("checkpoint.tmp"));
         try {
@@ -118,8 +131,21 @@ public final class RegionTransfer {
                 }
             }
             check(cancelled);
+            if (archiveDigest != null) {
+                var digest = ArchiveSource.sha256();
+                try (InputStream in = Files.newInputStream(part)) {
+                    byte[] buffer = new byte[65536];
+                    for (int n; (n = in.read(buffer)) != -1;) {
+                        check(cancelled);
+                        digest.update(buffer, 0, n);
+                    }
+                }
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", b));
+                if (!archiveDigest.contentEquals(hex)) throw new Failure(Code.DIGEST);
+            }
             Files.createDirectory(unpack);
-            long sequence = PackVerifier.extract(part, unpack, req, verifier, cancelled);
+            long sequence = PackVerifier.extract(part, unpack, req, verifier, cancelled, archiveDigest != null);
             check(cancelled);
             Files.deleteIfExists(checkpoint);
             Files.delete(part);

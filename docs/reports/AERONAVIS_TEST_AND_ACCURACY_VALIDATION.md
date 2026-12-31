@@ -1,5 +1,72 @@
 # Test and accuracy validation
 
+## 30 December 2026 · Quality recheck on 4c31c7a plus local edits · HOLD
+
+The macOS SDK 36 build assembled debug, instrumentation and unsigned release APKs. Across Android module host results, 334 executions passed (245 distinct class and method pairs, zero errors, failures or skips). Six additional desktop UI and privacy tests passed. Eight lint XML reports contained no issues. Both baseline APK policy checks passed. Gradle reused unchanged task outputs. The bundled desktop SQLite and Skiko libraries emitted native access warnings. The initial duplicate JVM facade from sharing the speech code was resolved before this run.
+
+| Area | Evidence and remaining limits |
+| --- | --- |
+| Map provisioning | The publication check stopped on the missing publisher public key as designed. A separate host test used a temporary RSA key and test-only ZIP catalog, exercised installation and offline reopening, and rejected a missing second region. No official pack was approved. |
+| Tile integrity | The test archive carries an encoded renderer fixture. The SQLite regression rejects a bad second row, duplicate coordinates, malformed lengths and null data. The loader checks every vector layer envelope. Geographic coverage, feature geometry and full-pack load time remain unverified. |
+| Directed departures | The signed sample journey started halfway along a 42 m edge with approximately 21 m remaining. Missing and reverse courses withheld the route. A separate synthetic 445 m leg exercised a live start outside the junction radius, rejected a shortcut behind the driver and paused when the reported course reversed. The router checks the requested first hop and banned turns again when accepting worker results. |
+| Routing and UI | The bounding-box index test compares square queries against exhaustive results, including directed crossing roads with distant endpoints. Drawing queries a local window. City-scale memory and frame time are unmeasured. The debug route button and instrumentation selector share a resource. |
+| Motion and guidance | Ordered synthetic IMU tests exercise integrated horizontal acceleration, spike rejection, delayed observations and revocation. The coordinator rejects older callbacks following a malformed position. The GNSS outage horizon remains zero. |
+| History | Room host tests exercise migration and consent withdrawal. Invalid distance and duration combinations now fail before insertion. The real-device reopen and withdrawal test compiled. ADB listed no device. |
+| Voice and backend | The mock transport checks all three gateway paths. Release uses optional offline system TTS. No physical playback or live Sarvam request was verified. Separate rate limiters no longer share a default client bucket. |
+| ML | The gate rejects invalid seeds, unrepresentable measurements and dynamic artifact shapes. No production model was trained or shipped. |
+| Python | Ruff and 178 tests with 57 subtests passed. The separate HTTPS interruption and recovery scenario passed. |
+
+On macOS the coordinator network-denial task reran 27 overlapping tests, including signed pack installation and restart. The explicit publication task failed with `Missing indiaPublisherSpki public key`. There is no verified release catalog here. Supply the approved public key and production pack directory as documented by the publisher. Keep private keys outside the repository.
+
+The Android workflow now offers a manual API 35 emulator step for Room reopen and withdrawal, the history screen and notification stop after recreation. The workflow YAML parsed and the shell step passed `bash -n`. It has not run on a runner. The separate synthetic location test needs a prepared emulator. ADB found no device, and mounted field validation remains deferred. No road accuracy, battery or latency claim follows from these results.
+
+From the repository root with the SDK and cached dependencies configured, reproduce the host run with the following commands. The explicit publication check requires the inputs in the [pack builder guide](../../tools/pack-builder/README.md#verify-distribution-before-publication).
+
+```sh
+python -m ruff check .
+python -m pytest -q -ra
+python -u tools/pack-delivery/verify.py -v
+# macOS only, requires sandbox-exec
+(cd android && ./gradlew --offline :trip-coordinator-tests:offlineTest)
+(cd android && ./gradlew --offline --no-daemon -Pkotlin.compiler.execution.strategy=in-process --max-workers=2 --continue -PverifyPilotReader=true -I ../docs/validation/device-audit/audit.gradle :device-audit:test --tests DeviceAudit --tests PrivacyAudit :trip-coordinator-tests:test :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease test :app:lintRelease lintDebug :core:maps:renderer:assembleDebug)
+```
+
+## Earlier release navigation and mounted alignment on 4c31c7a plus local edits · HOLD
+
+The earlier macOS SDK 36 build matched 290 Android inputs in the working tree, excluding unrelated untracked bin directories and the generated history schema. The commands below produced debug, instrumentation and unsigned release APKs. Gradle reported 320 host test executions across 236 distinct class and method pairs with zero errors, failures or skips. Eight lint XML reports contained no issues. The desktop SQLite driver emitted a JVM warning about future native access restrictions. Initial D8 compilation failed on a labelled return inside Compose and the test fixture setup had reversed directory arguments. Both were corrected before the passing rerun.
+
+- `SignedIndiaPackTest` uses a test-signed Python ZIP, validates one-way preview and a real controller session with controlled fixes through arrival, rejects a mismatched archive digest and out-of-bounds junction, and checks recovery and tamper rejection. `IndiaRegionIntegrationTest` checks RSA separately, a denied parallel edge, a legal reverse journey and a turn detour.
+- `TripEstimatorOwnerTest.mountedPairsRequireIndependentForwardFixesThenRevokeOnTilt` exercises ordered 100 Hz pairs, parked calibration, three matching accelerations, northward velocity, fused updates and revocation. This is synthetic input. Missing rotation, delayed GNSS and limited bearing accuracy can prevent qualification. The approved outage window remains zero seconds.
+- Ruff, 175 Python tests, 57 subtests and the loopback HTTPS transfer test passed. Both APK baseline checks passed. Run the following from `android/` with `ANDROID_HOME` configured after assembly.
+
+```sh
+python app/release/check_baseline.py app/build/outputs/apk/debug/*.apk
+python app/release/check_baseline.py --release app/build/outputs/apk/release/*.apk
+```
+
+See [publication blockers](../release/PUBLICATION_BLOCKERS.md) for publisher inputs, device verification and field requirements. The instrumentation APK was assembled only.
+
+## Earlier phase 1 signed region integration on 4c31c7a plus local edits · HOLD
+
+The nine-asset synthetic pilot ZIP was rejected by the India reader at the glyph path. The builder now produces a separate [India catalog profile](../../tools/pack-builder/README.md#india-catalog-archives). Existing synthetic pilot archives remain ineligible for India routing.
+
+A temporary SDK 36 build on macOS matched 181 Android and audit source inputs. The first release integration run failed because an unsigned graph was expected to be ready. Its route checks remain in the graph inspection test and the controller now rejects unsigned input. The Android host runner could not load the device SQLite library, so the cross-language test runs in the JVM coordinator module with the bundled desktop driver.
+
+- Gradle completed 317 test executions (235 distinct class and method pairs), zero failures, errors or skips. Eight lint reports were clean. Debug, test and unsigned release APKs assembled. Both baseline APK checks passed.
+- SignedIndiaPackTest built the archive via Python, imported it locally, checked the route, simulated a directory rename interruption, reopened offline and rejected changed sequence, missing trust, corrupt replacement and modified graph. The ZIP used a test-only signer. A separate test exercised RSA verification with a temporary key pair.
+- Python passed 175 tests and 57 subtests. Ruff passed. The separate loopback HTTPS transfer and recovery scenario passed on the synthetic pilot format.
+
+Run from the repository root with Python 3.12 and SDK 36 configured.
+
+```sh
+python -m ruff check .
+python -m pytest -q -ra
+(cd android && ./gradlew --offline --no-daemon -Pkotlin.compiler.execution.strategy=in-process --max-workers=2 --continue -PverifyPilotReader=true :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease test :app:lintRelease lintDebug :core:maps:renderer:assembleDebug)
+python -u tools/pack-delivery/verify.py -v
+```
+
+Cached Gradle dependencies are required for offline runs. No signed release, on-device document picker, real map rendering, live guidance, publisher approval or physical validation is implied by the host results.
+
 ## Cross-module regression pass on 9976d9e with local edits · HOLD
 
 The macOS build used an isolated SDK 36 workspace. All 174 Android and host audit inputs compared byte for byte with the working tree. Physical trials were excluded by request.

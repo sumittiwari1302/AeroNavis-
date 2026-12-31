@@ -131,7 +131,10 @@ class TripHistoryRepositoryTest {
         val repo = TripHistoryRepository(FakeHistoryDao())
         repo.setHistoryEnabled(true)
         val stop = TripStopMetrics(5000, 4_000_000_000L, 100.0, 0.0, 0, 0, null, "STOP")
-        for (invalid in listOf(stop.copy(trackedM = Double.NaN),
+        for (invalid in listOf(stop.copy(trackedM = Double.NaN), stop.copy(trackedM = -1.0),
+            stop.copy(estimatedM = -1.0), stop.copy(estimatedM = 100.01),
+            stop.copy(unknownMs = -1), stop.copy(outageMs = -1),
+            stop.copy(unknownMs = 4001), stop.copy(outageMs = 4001),
             stop.copy(estimatedM = Double.POSITIVE_INFINITY), stop.copy(plannedDistanceM = -1.0),
             stop.copy(maxBoundM = Double.NaN), stop.copy(stopElapsedNs = -1L),
             stop.copy(stopUtcMs = Long.MAX_VALUE))) {

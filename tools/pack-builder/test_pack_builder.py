@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pack_builder import (
+    INDIA_FORMAT,
     REQUIRED_ASSETS,
     ChecksumMismatchError,
     IncompatiblePackError,
@@ -20,6 +22,7 @@ from pack_builder import (
     build_deterministic_pack,
     smoke_test_offline_pack,
     verify_pack,
+    write_india_archive,
 )
 
 
@@ -62,9 +65,52 @@ def _create_synthetic_inputs(input_dir: Path) -> dict:
     }
 
 
+def india_fixture(root: Path) -> str:
+    """Test-only input shared with Android CI. The signer has no production authority."""
+    inputs = root / "inputs"
+    meta = _create_synthetic_inputs(inputs)
+    meta["graph_format"] = INDIA_FORMAT
+    graph = {
+        "region_id": meta["region_id"], "version": meta["version"], "nodes": ["a", "b"],
+        "junctions": {
+            "a": {"label": "West gate", "lat": 28.61, "lon": 77.24},
+            "b": {"label": "East gate", "lat": 28.61, "lon": 77.24043},
+        },
+        "edges": [{"from": "a", "to": "b", "distance_m": 42, "one_way": True,
+                   "car_allowed": True, "instruction": "Continue to East gate"}],
+    }
+    (inputs / "graph.json").write_text(json.dumps(graph))
+    db = sqlite3.connect(inputs / "tiles.mbtiles")
+    try:
+        db.executescript("""
+            CREATE TABLE metadata(name TEXT, value TEXT);
+            CREATE TABLE tiles(zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_data BLOB);
+            INSERT INTO metadata VALUES ('name','Synthetic'), ('format','pbf');
+        """)
+        tile = (Path(__file__).resolve().parents[2] / "android/core/maps/renderer/src/main/assets"
+                / "pilot-v1/tiles/14/11707/6831.pbf").read_bytes()
+        db.execute("INSERT INTO tiles VALUES (14,11707,9552,?)", (tile,))
+        db.commit()
+    finally:
+        db.close()
+    signer = TestHmacSigner("test", b"test-only")
+    pack = build_deterministic_pack(inputs, root / "pack", meta, signer)
+    return write_india_archive(pack, root / "india.zip", signer)
+
+
 class PackBuilderTests(unittest.TestCase):
     def setUp(self) -> None:
         self.signer = TestHmacSigner(key_id="test-fixture-key-1", _secret=b"test-only-signing-secret")
+
+    def test_signed_india_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            digest = india_fixture(root)
+            signer = TestHmacSigner("test", b"test-only")
+            self.assertEqual(write_india_archive(root / "pack", root / "again.zip", signer), digest)
+            (root / "pack" / "graph.json").write_bytes(b"changed")
+            with self.assertRaises(ChecksumMismatchError):
+                write_india_archive(root / "pack", root / "bad.zip", signer)
 
     def test_deterministic_rebuild_produces_identical_digests(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

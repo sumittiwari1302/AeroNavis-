@@ -64,4 +64,21 @@ class LocalCarRouterTest {
             maneuvers = listOf(Maneuver("Go", 100.0, "A", "C")), totalDistanceM = 100.0)
         assertEquals(false, router.accepts(request, missing))
     }
+
+    @Test fun midEdgeOriginPreservesDirectionAndFirstTurnRestriction() {
+        val graph = LocalCarRouter(setOf("A", "B", "C", "D"), listOf(
+            GraphEdge("A", "C", 1.0), GraphEdge("A", "B", 10.0),
+            GraphEdge("B", "C", 1.0), GraphEdge("B", "D", 3.0),
+            GraphEdge("D", "C", 4.0), GraphEdge("C", "A", 2.0)
+        ), setOf("A->B" to "B->C"))
+        val request = RouteRequest("drive", 1, "v", "A", "C", firstHop = "B")
+        val shortcut = graph.submitRequest(request.copy(firstHop = null))
+        assertEquals(false, graph.accepts(request, shortcut))
+        val legal = graph.submitRequest(request)
+        assertEquals(listOf("A", "B", "D", "C"), legal.geometryNodes)
+        assertEquals(true, graph.accepts(request, legal))
+        assertEquals(RouteStatus.DISCONNECTED, graph.submitRequest(request.copy(firstHop = "D")).status)
+        assertEquals(listOf("A", "B", "D", "C", "A"),
+            graph.submitRequest(request.copy(endNode = "A")).geometryNodes)
+    }
 }

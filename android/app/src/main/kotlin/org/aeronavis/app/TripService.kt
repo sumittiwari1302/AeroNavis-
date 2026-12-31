@@ -46,15 +46,18 @@ class TripService : Service() {
         }
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
+                val reliableCourse = location.hasSpeedAccuracy() && location.speedAccuracyMetersPerSecond in 0f..0.5f &&
+                    location.hasBearingAccuracy() && location.bearingAccuracyDegrees in 0f..10f &&
+                    location.hasSpeed() && location.hasBearing() && location.bearing.isFinite()
                 trips.location(id, locationAccess(), location.elapsedRealtimeNanos,
                     location.latitude, location.longitude,
                     if (location.hasAccuracy()) location.accuracy.toDouble() else Double.NaN,
-                    if (location.hasSpeed() && location.hasBearing() && location.latitude in -90.0..90.0 &&
+                    if (reliableCourse && location.latitude in -90.0..90.0 &&
                         location.longitude in -180.0..180.0) Math.toRadians(
                         android.hardware.GeomagneticField(location.latitude.toFloat(), location.longitude.toFloat(),
                             location.altitude.toFloat(), location.time).declination.toDouble()) else null,
                     location.speed.takeIf { location.hasSpeed() }?.toDouble(),
-                    location.bearing.takeIf { location.hasBearing() }?.let { Math.toRadians(it.toDouble()) })
+                    location.bearing.takeIf { reliableCourse }?.let { Math.toRadians(it.toDouble()) })
             }
 
             override fun onProviderDisabled(provider: String) {
@@ -83,7 +86,7 @@ class TripService : Service() {
             }
         }
         val live = trips.activeTrip(id)
-        val history = live?.let { LocalHistory.begin(applicationContext, id) }
+        val history = live?.let { LocalHistory.begin(applicationContext, id, it.startedAt) }
         val cleanup = {
             if (live != null && history != null) {
                 val time = android.os.SystemClock.elapsedRealtimeNanos()

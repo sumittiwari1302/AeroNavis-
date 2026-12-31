@@ -109,19 +109,24 @@ internal class TripCoordinator(
     private val scorer = RoadHypothesisScorer()
     private val estimator = TripEstimatorOwner(id, plan.origin)
     val motion = TripMotion(estimator, plan.origin, plan.parkedAtNs)
+    fun fused() = estimator.uiPoseFlow.value.mode == EstimatorMode.FUSED_CAR && motion.mounted && motion.timingValid(now())
     fun qualityState() = estimator.uiPoseFlow.value.fixQuality
+    private var matchedWithImu = false
     private var sequence = plan.previewId
     private var pending: Ticket? = null
     private var work: Job? = null
     private var translating: Job? = null
     private var cue: Cue? = null
     private data class Cue(val request: Long, val index: Int, val text: String)
-    private val startedAt = now()
+    val startedAt = now()
     private var lastObservation = -1L
     private var lastCallbackTime = -1L
-    private var road: String? = null
+    private data class Origin(val from: String, val to: String?)
+    private var road: Origin? = null
+    private var projection = 0.0
+    private var skippedDistance = 0.0
     private var consecutive = 0
-    private var failedOrigin: String? = null
+    private var failedOrigin: Origin? = null
     private var progress = 0
     private var along = 0.0
     private var stopped = false
@@ -141,7 +146,7 @@ internal class TripCoordinator(
     private var finalTotals: Totals? = null
 
     fun totals(time: Long) = finalTotals ?: Totals(tracked, (time - startedAt - knownNs).coerceAtLeast(0) / 1_000_000,
-        (outageNs + lostUntil(time)) / 1_000_000, maxBound, state.value.route?.totalDistanceM,
+        (outageNs + lostUntil(time)) / 1_000_000, maxBound, state.value.route?.totalDistanceM?.minus(skippedDistance),
         state.value.stage == Stage.ARRIVED)
 
     private fun fresh(time: Long) = time >= 0 && now() - time in 0 until quality.outageTimeoutNs
@@ -149,12 +154,17 @@ internal class TripCoordinator(
     fun location(time: Long, latitude: Double, longitude: Double, accuracy: Double,
         declination: Double? = null, speed: Double? = null, course: Double? = null) {
         if (stopped || mutable.value.stage == Stage.ARRIVED || time <= lastCallbackTime) return
-        if (!authorized() || time < startedAt || !fresh(time) || latitude !in -90.0..90.0 || longitude !in -180.0..180.0 ||
-            !accuracy.isFinite() || accuracy <= 0
-        ) return pause(Pause.POSITION)
-        // Older callbacks cannot restore guidance after a newer weak fix.
-        // Keep the accepted observation clock separate for outage detection.
+        if (!authorized() || time < startedAt || !fresh(time)) return pause(Pause.POSITION)
+        // A future timestamp must never suppress the next real callback. But after
+        // a current invalid reading, older positions cannot restore guidance.
         lastCallbackTime = time
+        if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0 ||
+            !accuracy.isFinite() || accuracy <= 0
+        ) {
+            estimator.rejectWeakFix(time, accuracy, now)
+            motion.anchor(estimator.uiPoseFlow.value, null)
+            return pause(Pause.POSITION)
+        }
         motion.reportSpeed(speed)
         if (accuracy > quality.maxGoodAccuracyM) {
             estimator.rejectWeakFix(time, accuracy, now)
@@ -166,19 +176,35 @@ internal class TripCoordinator(
         lastObservation = time
         val owner = estimator
         val position = localPosition(plan.origin, latitude, longitude)
-        // Do not seed the local pilot with a position outside its diagram.
-        if (owner.counters.acceptedGnss == 0L && plan.diagram.nodes.values.none {
-                kotlin.math.hypot(it.east - position[0], it.north - position[1]) <= 100.0
+        if (owner.counters.acceptedGnss == 0L) {
+            val diagram = plan.diagram
+            val nearby = diagram.nearby(GroundPoint(position[0], position[1]), 100.0)
+            val nearNode = nearby.junctions.any {
+                val point = diagram.nodes.getValue(it)
+                kotlin.math.hypot(point.east - position[0], point.north - position[1]) <= 100.0
+            }
+            if (!nearNode && nearby.roads.none { (from, to) ->
+                val a = diagram.nodes.getValue(from)
+                val b = diagram.nodes.getValue(to)
+                val edge = projectRoad(from, to, a.east, a.north, b.east, b.north, position[0], position[1], null)
+                edge != null && edge.distanceM <= 100.0
             }) return pause(Pause.AMBIGUOUS)
+        }
         val candidate = GnssCandidate(time, position, accuracy, speed, course)
         val accepted = owner.counters.acceptedGnss
-        val pose = owner.observe(candidate, now)
-        motion.anchor(pose.copy(timestampNs = time), declination)
+        val pose = synchronized(motion) {
+            val observed = owner.observe(candidate, now)
+            motion.anchor(observed.copy(timestampNs = time),
+                declination.takeIf { owner.counters.acceptedGnss > accepted }, speed, course)
+            observed
+        }
+        if (pose.mode == EstimatorMode.FUSED_CAR && !fused()) return pause(Pause.POSITION)
         val radius = pose.horizontalBoundM
         if (pose.sessionId != id || (!pose.authorizesExactManeuver &&
             pose.fixQuality != com.aeronavis.core.navigation.quality.FixQualityState.RECOVERY) ||
             owner.counters.acceptedGnss == accepted || radius == null || !radius.isFinite()
         ) return pause(Pause.POSITION)
+        matchedWithImu = pose.mode == EstimatorMode.FUSED_CAR
         outageNs += lostUntil(time)
         lastGood = time
         maxBound = maxOf(maxBound ?: 0.0, radius)
@@ -186,18 +212,28 @@ internal class TripCoordinator(
         val candidateRoad = match.hypotheses.singleOrNull()?.candidate
         val node = candidateRoad?.segmentId
         if (match.isAmbiguous || node == null) return pause(Pause.AMBIGUOUS)
-        if (candidateRoad.toNode != null) {
-            val route = mutable.value.route ?: return pause(Pause.AMBIGUOUS)
-            val step = route.maneuvers.getOrNull(progress)
-            // Do not synthesize a start node, arrival or a reroute from a mid-edge projection.
-            if (step == null || step.fromNode != node || step.toNode != candidateRoad.toNode || pending != null)
+        val origin = Origin(node, candidateRoad.toNode)
+        val step = mutable.value.route?.maneuvers?.getOrNull(progress)
+        val followsStep = step != null && step.fromNode == node && step.toNode == origin.to
+        if (origin.to != null) {
+            // A position projection alone cannot establish the direction of travel.
+            val delta = candidateRoad.headingDiffRad
+            if (!followsStep && (speed == null || speed < 1.5 || course == null ||
+                delta == null || kotlin.math.abs(delta) > Math.PI / 4 ||
+                candidateRoad.isOneWayCompatible != true))
                 return pause(Pause.AMBIGUOUS)
+            val a = plan.diagram.nodes.getValue(node)
+            val b = plan.diagram.nodes.getValue(origin.to)
+            val direction = kotlin.math.atan2(b.east - a.east, b.north - a.north)
+            if (course != null && speed != null && speed >= 1.5 &&
+                cos(course - direction) < cos(Math.PI / 4)) return pause(Pause.AMBIGUOUS)
         }
-        if (node != road) {
+        if (origin != road || (origin.to != null && !followsStep && candidateRoad.fraction < projection)) {
             if (pending != null) pause(Pause.POSITION)
             consecutive = 0
-            road = node
+            road = origin
         }
+        projection = candidateRoad.fraction
         consecutive++
         // Count independent matched fixes during recovery, withhold all actions until GOOD.
         if (!pose.authorizesExactManeuver) return
@@ -214,11 +250,11 @@ internal class TripCoordinator(
         if (pending != null || route == null) {
             mutable.value = current
             if (pending != null) return
-            if (current.reason == Pause.NO_ROUTE && node == failedOrigin) return
+            if (current.reason == Pause.NO_ROUTE && origin == failedOrigin) return
             if (consecutive >= quality.recoveryRequiredFixes) dispatch(node, time, Purpose.LIVE_START)
             return
         }
-        val index = (progress..route.geometryNodes.lastIndex).firstOrNull { route.geometryNodes[it] == node } ?: -1
+        val index = if (origin.to != null && !followsStep) -1 else (progress..route.geometryNodes.lastIndex).firstOrNull { route.geometryNodes[it] == node } ?: -1
         if (index < progress) {
             // No old cue may survive even the first suspected departure.
             cancelTranslation()
@@ -260,12 +296,15 @@ internal class TripCoordinator(
     private fun guide(route: RouteResult, index: Int, current: Journey = mutable.value, fraction: Double = 0.0) {
         along = fraction
         progress = index
-        val instruction = route.maneuvers.getOrNull(index)?.instruction
-        // The fixture only supplies satellite fixes. No mounted sensor contributes to this cue.
+        // Do not announce a turn at an entry junction already behind the vehicle.
+        val instruction = if (index == 0 && skippedDistance > 0.0) "Continue on the current road"
+            else route.maneuvers.getOrNull(index)?.instruction
+        if (matchedWithImu && !fused()) return pause(Pause.POSITION)
+        val satellite = estimator.uiPoseFlow.value.mode == EstimatorMode.SATELLITE_ONLY
         val reliable = current.lastReliableNs?.let(::fresh) == true && estimator.uiPoseFlow.value.authorizesExactManeuver
         val decision = policy.evaluate(GuidancePolicyInput(
             fixReliable = reliable,
-            sensorTimingValid = false, mountValid = false, satelliteOnly = true,
+            sensorTimingValid = motion.timingValid(now()), mountValid = motion.mounted, satelliteOnly = satellite,
             candidateManeuvers = listOfNotNull(instruction), networkAvailable = false
         ))
         val arrived = index == route.geometryNodes.lastIndex && reliable &&
@@ -319,7 +358,7 @@ internal class TripCoordinator(
     }
 
     private fun dispatch(node: String, time: Long, purpose: Purpose) {
-        val ticket = Ticket(plan.pack, RouteRequest(id, ++sequence, plan.pack.version, node, plan.destination), time, purpose)
+        val ticket = Ticket(plan.pack, RouteRequest(id, ++sequence, plan.pack.version, node, plan.destination, firstHop = road?.to), time, purpose)
         failedOrigin = null
         pending = ticket
         mutable.value = mutable.value.copy(stage = if (purpose == Purpose.REROUTE) Stage.REROUTING else Stage.ROUTING,
@@ -347,19 +386,21 @@ internal class TripCoordinator(
                 route.requestId != request.requestId || route.regionVersion != plan.pack.version)) return
         pending = null
         work = null
-        if (!authorized() || !fresh(lastObservation) || !fresh(ticket.poseNs) || road != request.startNode)
+        if (!authorized() || !fresh(lastObservation) || !fresh(ticket.poseNs) || road != Origin(request.startNode, request.firstHop))
             return pause(Pause.POSITION)
         if (!plan.healthy()) return pause(Pause.REGION)
         if (route == null || !plan.accepts(request, route)) {
-            failedOrigin = request.startNode
+            failedOrigin = road
             return pause(Pause.NO_ROUTE)
         }
-        guide(route, 0)
+        skippedDistance = (route.maneuvers.firstOrNull()?.distanceM ?: 0.0) * projection
+        guide(route, 0, fraction = projection)
     }
 
     fun tick() {
         if (stopped || mutable.value.stage == Stage.ARRIVED) return
         estimator.tick(now())
+        if (matchedWithImu && !fused()) return pause(Pause.POSITION)
         if (!plan.healthy()) return pause(Pause.REGION)
         if (!authorized() || lastObservation >= 0 && !fresh(lastObservation) ||
             pending?.let { !fresh(it.poseNs) } == true) return pause(Pause.POSITION)

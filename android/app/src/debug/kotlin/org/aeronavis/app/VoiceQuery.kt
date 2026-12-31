@@ -14,21 +14,15 @@ import androidx.lifecycle.*
 import com.aeronavis.core.voice.*
 import kotlinx.coroutines.*
 
-internal fun Context.online(): Boolean {
-    val manager = getSystemService(ConnectivityManager::class.java) ?: return false
-    return manager.getNetworkCapabilities(manager.activeNetwork)
-        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-}
-
 @Composable
-internal fun VoiceQuery(origin: String, language: VoiceLanguage?, search: (String) -> Long) {
+internal fun VoiceQuery(gateway: VoiceGateway, language: VoiceLanguage?, search: (String) -> Long) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
     var note by remember { mutableStateOf("") }
     var transcript by remember { mutableStateOf<String?>(null) }
-    val bridge = remember(origin,search) {
-        VoiceDestinationSearchBridge(SaarasTranscribeClient(origin), VoiceNavigationCoordinator(null)) {
+    val bridge = remember(gateway,search) {
+        VoiceDestinationSearchBridge(gateway.recognition, VoiceNavigationCoordinator(null)) {
             query -> search(query)
         }
     }

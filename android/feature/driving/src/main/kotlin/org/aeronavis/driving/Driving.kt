@@ -10,8 +10,14 @@ data class GroundPoint(val east: Double, val north: Double) {
 data class LocalDiagram(
     val nodes: Map<String, GroundPoint>,
     val roads: List<Pair<String, String>>,
-    val credits: String
-)
+    val credits: String,
+    val labels: Map<String, String> = emptyMap()
+) {
+    // Construct on the region-loading worker, once per pinned graph.
+    private val index = RoadIndex(nodes, roads)
+
+    fun nearby(center: GroundPoint, radiusM: Double) = index.query(center, radiusM)
+}
 
 data class ReliableFix(val point: GroundPoint, val atNs: Long, val bearingDeg: Float? = null)
 

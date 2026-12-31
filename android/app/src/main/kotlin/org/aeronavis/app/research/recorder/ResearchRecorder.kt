@@ -5,11 +5,18 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParseException
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.nio.file.Files
-import java.time.Instant
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.time.Instant
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -92,18 +99,133 @@ class AesGcmArchiveCipher(private val key: SecretKey) : ArchiveCipher {
 }
 
 /**
+ * Streams JSONL records into length-prefixed encrypted chunks on disk so RAM stays
+ * bounded during long drives and plaintext sensor samples never touch disk during capture.
+ */
+private class EncryptedChunkStream(
+    private val chunkFile: File,
+    private val cipher: ArchiveCipher,
+    private val maxStreamBytes: Long,
+    private val flushThresholdBytes: Int = DEFAULT_FLUSH_THRESHOLD_BYTES
+) {
+    private val buffer = ByteArrayOutputStream(minOf(flushThresholdBytes, 8192))
+    private val digest = MessageDigest.getInstance("SHA-256")
+    private var output: DataOutputStream? = null
+    private var finalizedDigestHex: String? = null
+    var recordCount: Long = 0L
+        private set
+    var totalPlaintextBytes: Long = 0L
+        private set
+    @Volatile var overflowed: Boolean = false
+        private set
+
+    @Synchronized
+    fun appendLine(line: String): Boolean {
+        if (overflowed) return false
+        val lineBytes = (line + "\n").toByteArray(Charsets.UTF_8)
+        if (totalPlaintextBytes + lineBytes.size > maxStreamBytes) {
+            overflowed = true
+            return false
+        }
+        digest.update(lineBytes)
+        buffer.write(lineBytes)
+        totalPlaintextBytes += lineBytes.size
+        recordCount++
+        if (buffer.size() >= flushThresholdBytes) {
+            flushChunkLocked()
+        }
+        return true
+    }
+
+    @Synchronized
+    fun finishAndDigestHex(): String {
+        if (buffer.size() > 0) {
+            flushChunkLocked()
+        }
+        output?.let { stream ->
+            stream.flush()
+            stream.close()
+        }
+        output = null
+        val hex = finalizedDigestHex ?: digest.digest().joinToString("") { "%02x".format(it) }.also {
+            finalizedDigestHex = it
+        }
+        return hex
+    }
+
+    @Synchronized
+    fun readAllPlaintextAndDelete(): ByteArray {
+        finishAndDigestHex()
+        if (!chunkFile.isFile) return ByteArray(0)
+        val assembled = ByteArrayOutputStream(totalPlaintextBytes.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
+        try {
+            DataInputStream(BufferedInputStream(FileInputStream(chunkFile))).use { input ->
+                while (true) {
+                    val length = try {
+                        input.readInt()
+                    } catch (_: java.io.EOFException) {
+                        break
+                    }
+                    require(length in 1..(maxStreamBytes + 1024L)) { "Corrupt encrypted chunk length" }
+                    val encrypted = ByteArray(length)
+                    input.readFully(encrypted)
+                    assembled.write(cipher.decrypt(encrypted))
+                }
+            }
+            return assembled.toByteArray()
+        } finally {
+            chunkFile.delete()
+        }
+    }
+
+    @Synchronized
+    fun closeAndDelete() {
+        runCatching { output?.close() }
+        output = null
+        buffer.reset()
+        chunkFile.delete()
+    }
+
+    private fun flushChunkLocked() {
+        val raw = buffer.toByteArray()
+        buffer.reset()
+        if (raw.isEmpty()) return
+        val encrypted = cipher.encrypt(raw)
+        val out = output ?: DataOutputStream(BufferedOutputStream(FileOutputStream(chunkFile))).also {
+            output = it
+        }
+        out.writeInt(encrypted.size)
+        out.write(encrypted)
+    }
+
+    companion object {
+        const val DEFAULT_FLUSH_THRESHOLD_BYTES = 64 * 1024
+    }
+}
+
+/**
  * Opt-in-only research recorder writing encrypted app-private archives
  * compatible with datasets/schemas/archive/TRIP_ARCHIVE_SCHEMA.md (v1.0.0).
+ * Streams samples in bounded encrypted chunks during recording to avoid unbounded heap growth.
  */
 class ResearchTripRecorder(
     private val privateRootDir: File,
     private val cipher: ArchiveCipher,
-    private val queueCapacity: Int = 2048
+    private val queueCapacity: Int = 2048,
+    private val maxStreamBytes: Long = DEFAULT_MAX_STREAM_BYTES,
+    private val flushThresholdBytes: Int = DEFAULT_FLUSH_THRESHOLD_BYTES
 ) {
+    init {
+        require(queueCapacity > 0) { "queueCapacity must be positive" }
+        require(maxStreamBytes > 0L) { "maxStreamBytes must be positive" }
+        require(flushThresholdBytes > 0) { "flushThresholdBytes must be positive" }
+    }
+
     private val stagingRoot = File(privateRootDir, "research_staging")
     private val archiveRoot = File(privateRootDir, "research_archives")
 
     private val isRecording = AtomicBoolean(false)
+    private val workerFailed = AtomicBoolean(false)
     private val droppedEvents = AtomicLong(0L)
 
     private var activeConsent: RecorderConsentConfig? = null
@@ -112,9 +234,9 @@ class ResearchTripRecorder(
     private var workerQueue: ArrayBlockingQueue<Runnable>? = null
     private var workerThread: Thread? = null
 
-    private val accelLines = mutableListOf<String>()
-    private val gyroLines = mutableListOf<String>()
-    private val gnssLines = mutableListOf<String>()
+    private var accelStream: EncryptedChunkStream? = null
+    private var gyroStream: EncryptedChunkStream? = null
+    private var gnssStream: EncryptedChunkStream? = null
 
     private val drivePattern = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
     private val lastSample = mutableMapOf<String, Pair<Long, Long>>()
@@ -159,24 +281,31 @@ class ResearchTripRecorder(
 
         lastSample.clear()
         imuFrame = null
-        accelLines.clear()
-        gyroLines.clear()
-        gnssLines.clear()
+        accelStream = EncryptedChunkStream(File(dir, "accel.chunks.enc"), cipher, maxStreamBytes, flushThresholdBytes)
+        gyroStream = EncryptedChunkStream(File(dir, "gyro.chunks.enc"), cipher, maxStreamBytes, flushThresholdBytes)
+        gnssStream = EncryptedChunkStream(File(dir, "gnss.chunks.enc"), cipher, maxStreamBytes, flushThresholdBytes)
         droppedEvents.set(0L)
 
         val queue = ArrayBlockingQueue<Runnable>(queueCapacity)
+        workerFailed.set(false)
         val thread = Thread {
             try {
                 while (true) {
-                    val task = queue.take()
+                    val task = try {
+                        queue.take()
+                    } catch (_: InterruptedException) {
+                        // Stop holds the producer lock. Drain exactly the accepted records.
+                        while (true) (queue.poll() ?: break).run()
+                        break
+                    }
                     task.run()
                 }
-            } catch (_: InterruptedException) {
-                // Drain remaining queued tasks before exit
-                while (true) {
-                    val remaining = queue.poll() ?: break
-                    remaining.run()
-                }
+            } catch (_: java.io.IOException) {
+                workerFailed.set(true)
+            } catch (_: java.security.GeneralSecurityException) {
+                workerFailed.set(true)
+            } catch (_: java.security.ProviderException) {
+                workerFailed.set(true)
             }
         }.apply {
             name = "aeronavis-research-recorder"
@@ -196,6 +325,10 @@ class ResearchTripRecorder(
     @Synchronized
     fun recordImu(sample: ImuRecord, nowUtcMs: Long): Boolean {
         if (!isRecording.get()) return false
+        if (workerFailed.get()) {
+            stopAndAbandon()
+            return false
+        }
         val consent = activeConsent ?: return false
         if (nowUtcMs >= consent.retentionExpiryUtcMs) {
             stopAndAbandon()
@@ -213,6 +346,11 @@ class ResearchTripRecorder(
             (imuFrame != null && sample.frame != imuFrame) ||
             !validOrder(sample.source, sample.bootEpoch, sample.sequence, sample.measurementTimeNs, sample.arrivalTimeNs)
         ) return false
+        val targetStream = (if (sample.source == "ACCEL") accelStream else gyroStream) ?: return false
+        if (targetStream.overflowed) {
+            droppedEvents.incrementAndGet()
+            return false
+        }
         val line = buildString {
             append("""{"schema_version":"1.0.0","source":"${escape(sample.source)}",""")
             append(""""boot_epoch":"${escape(sample.bootEpoch)}","sequence":${sample.sequence},""")
@@ -221,9 +359,10 @@ class ResearchTripRecorder(
             append(""""quality":"${escape(sample.quality)}","accuracy":${sample.accuracy},""")
             append(""""values":[${valuesCopy[0]},${valuesCopy[1]},${valuesCopy[2]}]}""")
         }
-        val targetList = if (sample.source == "ACCEL") accelLines else gyroLines
         val accepted = workerQueue?.offer(Runnable {
-            synchronized(targetList) { targetList.add(line) }
+            if (!targetStream.appendLine(line)) {
+                droppedEvents.incrementAndGet()
+            }
         }) ?: false
         if (accepted) {
             imuFrame = sample.frame
@@ -235,6 +374,10 @@ class ResearchTripRecorder(
     @Synchronized
     fun recordGnss(fix: GnssRecord, nowUtcMs: Long): Boolean {
         if (!isRecording.get()) return false
+        if (workerFailed.get()) {
+            stopAndAbandon()
+            return false
+        }
         val consent = activeConsent ?: return false
         if (nowUtcMs >= consent.retentionExpiryUtcMs) {
             stopAndAbandon()
@@ -246,6 +389,11 @@ class ResearchTripRecorder(
             !fix.accuracy.isFinite() || fix.accuracy <= 0 ||
             !validOrder("GNSS", fix.bootEpoch, fix.sequence, fix.measurementTimeNs, fix.arrivalTimeNs)
         ) return false
+        val targetStream = gnssStream ?: return false
+        if (targetStream.overflowed) {
+            droppedEvents.incrementAndGet()
+            return false
+        }
         val line = buildString {
             append("""{"schema_version":"1.0.0","source":"GNSS",""")
             append(""""boot_epoch":"${escape(fix.bootEpoch)}","sequence":${fix.sequence},""")
@@ -254,7 +402,9 @@ class ResearchTripRecorder(
             append(""""accuracy":${fix.accuracy},"values":[${valuesCopy[0]},${valuesCopy[1]},${valuesCopy[2]}]}""")
         }
         val accepted = workerQueue?.offer(Runnable {
-            synchronized(gnssLines) { gnssLines.add(line) }
+            if (!targetStream.appendLine(line)) {
+                droppedEvents.incrementAndGet()
+            }
         }) ?: false
         if (accepted) {
             lastSample["GNSS"] = fix.sequence to fix.measurementTimeNs
@@ -263,8 +413,8 @@ class ResearchTripRecorder(
     }
 
     /**
-     * Simulates an interrupted or withdrawn write: stops worker without finalizing manifest.
-     * Staging directory remains unreadable for export/training.
+     * Stops the worker, closes and deletes staged encrypted chunk files, and leaves
+     * no readable archive behind.
      */
     @Synchronized
     fun stopAndAbandon() {
@@ -273,24 +423,35 @@ class ResearchTripRecorder(
         workerThread?.join()
         workerThread = null
         workerQueue = null
+        accelStream?.closeAndDelete()
+        gyroStream?.closeAndDelete()
+        gnssStream?.closeAndDelete()
+        accelStream = null
+        gyroStream = null
+        gnssStream = null
+        activeStagingDir?.deleteRecursively()
         activeConsent = null
         activeSpec = null
         activeStagingDir = null
-        accelLines.clear()
-        gyroLines.clear()
-        gnssLines.clear()
     }
 
     /**
-     * Drains worker, encrypts streams, computes SHA-256 digests, and atomically finalizes
-     * the archive only after all streams are written.
+     * Drains worker, finalizes encrypted streams one at a time, computes manifest with
+     * streaming SHA-256 digests, and atomically publishes the archive directory.
      */
     @Synchronized
     fun stopAndFinalize(): Boolean {
         if (!isRecording.get()) return false
+        if (workerFailed.get()) {
+            stopAndAbandon()
+            return false
+        }
         val consent = activeConsent ?: return false
         val spec = activeSpec ?: return false
         val stagingDir = activeStagingDir ?: return false
+        val accel = accelStream ?: return false
+        val gyro = gyroStream ?: return false
+        val gnss = gnssStream ?: return false
 
         isRecording.set(false)
         workerThread?.interrupt()
@@ -299,36 +460,49 @@ class ResearchTripRecorder(
         workerQueue = null
 
         try {
-            if (accelLines.isEmpty() || gyroLines.isEmpty() || gnssLines.isEmpty()) return false
-            val accelBytes = linesToBytes(accelLines)
-            val gyroBytes = linesToBytes(gyroLines)
-            val gnssBytes = linesToBytes(gnssLines)
+            if (workerFailed.get()) return false
+            val accelSha = accel.finishAndDigestHex()
+            val gyroSha = gyro.finishAndDigestHex()
+            val gnssSha = gnss.finishAndDigestHex()
 
-            File(stagingDir, "accel.jsonl.enc").writeBytes(cipher.encrypt(accelBytes))
-            File(stagingDir, "gyro.jsonl.enc").writeBytes(cipher.encrypt(gyroBytes))
-            File(stagingDir, "gnss.jsonl.enc").writeBytes(cipher.encrypt(gnssBytes))
+            if (accel.recordCount == 0L || gyro.recordCount == 0L || gnss.recordCount == 0L) return false
+            if (accel.overflowed || gyro.overflowed || gnss.overflowed) return false
+
+            writeFinalEncryptedStream(accel, File(stagingDir, "accel.jsonl.enc"))
+            writeFinalEncryptedStream(gyro, File(stagingDir, "gyro.jsonl.enc"))
+            writeFinalEncryptedStream(gnss, File(stagingDir, "gnss.jsonl.enc"))
 
             val manifestJson = buildManifestJson(
                 consent = consent,
                 spec = spec,
-                accelBytes = accelBytes,
-                accelCount = accelLines.size,
-                gyroBytes = gyroBytes,
-                gyroCount = gyroLines.size,
-                gnssBytes = gnssBytes,
-                gnssCount = gnssLines.size
+                accelSha = accelSha,
+                accelCount = accel.recordCount,
+                gyroSha = gyroSha,
+                gyroCount = gyro.recordCount,
+                gnssSha = gnssSha,
+                gnssCount = gnss.recordCount
             )
             File(stagingDir, "manifest.json.enc").writeBytes(cipher.encrypt(manifestJson.toByteArray(Charsets.UTF_8)))
 
             archiveRoot.mkdirs()
             val finalDir = File(archiveRoot, spec.driveId)
             Files.move(stagingDir.toPath(), finalDir.toPath())
+            activeStagingDir = null
             return true
         } catch (_: java.io.IOException) {
+            return false
+        } catch (_: java.security.GeneralSecurityException) {
+            return false
+        } catch (_: IllegalArgumentException) {
             return false
         } finally {
             stopAndAbandon()
         }
+    }
+
+    private fun writeFinalEncryptedStream(stream: EncryptedChunkStream, destination: File) {
+        val plaintext = stream.readAllPlaintextAndDelete()
+        destination.writeBytes(cipher.encrypt(plaintext))
     }
 
     @Synchronized
@@ -386,9 +560,6 @@ class ResearchTripRecorder(
         File(archiveRoot, driveId).deleteRecursively()
     }
 
-    private fun linesToBytes(lines: List<String>): ByteArray =
-        if (lines.isEmpty()) ByteArray(0) else (lines.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8)
-
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
@@ -401,12 +572,12 @@ class ResearchTripRecorder(
     private fun buildManifestJson(
         consent: RecorderConsentConfig,
         spec: RecorderSessionSpec,
-        accelBytes: ByteArray,
-        accelCount: Int,
-        gyroBytes: ByteArray,
-        gyroCount: Int,
-        gnssBytes: ByteArray,
-        gnssCount: Int
+        accelSha: String,
+        accelCount: Long,
+        gyroSha: String,
+        gyroCount: Long,
+        gnssSha: String,
+        gnssCount: Long
     ): String = """
         |{
         |  "schema_version": "1.0.0",
@@ -434,11 +605,16 @@ class ResearchTripRecorder(
         |    "gnss": {"units": "deg", "frame": "WGS84", "nominal_hz": 1}
         |  },
         |  "streams": {
-        |    "accel": {"filename": "accel.jsonl", "sha256": "${sha256Hex(accelBytes)}", "record_count": $accelCount},
-        |    "gyro": {"filename": "gyro.jsonl", "sha256": "${sha256Hex(gyroBytes)}", "record_count": $gyroCount},
-        |    "gnss": {"filename": "gnss.jsonl", "sha256": "${sha256Hex(gnssBytes)}", "record_count": $gnssCount}
+        |    "accel": {"filename": "accel.jsonl", "sha256": "$accelSha", "record_count": $accelCount},
+        |    "gyro": {"filename": "gyro.jsonl", "sha256": "$gyroSha", "record_count": $gyroCount},
+        |    "gnss": {"filename": "gnss.jsonl", "sha256": "$gnssSha", "record_count": $gnssCount}
         |  },
         |  "dropped_events": ${droppedEvents.get()}
         |}
     """.trimMargin() + "\n"
+
+    companion object {
+        const val DEFAULT_MAX_STREAM_BYTES: Long = 32L * 1024L * 1024L
+        const val DEFAULT_FLUSH_THRESHOLD_BYTES: Int = EncryptedChunkStream.DEFAULT_FLUSH_THRESHOLD_BYTES
+    }
 }

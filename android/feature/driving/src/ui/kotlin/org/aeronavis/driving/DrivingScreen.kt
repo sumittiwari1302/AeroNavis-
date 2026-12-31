@@ -11,6 +11,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.semantics.*
@@ -119,8 +123,14 @@ private fun Diagram(view: DrivingView, modifier: Modifier) {
             Marker.NONE -> "Offline map"
         }
         Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFFE8EEF3))) {
+            val focus = view.point ?: view.route.firstOrNull() ?: view.map.nodes.values.firstOrNull { it.valid }
+            val span = maxOf(500.0, view.radiusM ?: 0.0)
+            val measurer = rememberTextMeasurer()
+            val window = androidx.compose.runtime.remember(view.map, focus, span) {
+                focus?.let { view.map.nearby(it, span) }
+            }
             Canvas(Modifier.fillMaxSize().semantics { contentDescription = description }) {
-                drawMap(view)
+                if (focus != null && window != null) drawMap(view, focus, span, window, measurer)
             }
             if (view.marker == Marker.LAST) {
                 Text("Last reliable point", color = ink, fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -133,15 +143,13 @@ private fun Diagram(view: DrivingView, modifier: Modifier) {
     }
 }
 
-private fun DrawScope.drawMap(view: DrivingView) {
-    val nodes = view.map.nodes.filterValues { it.valid }
-    val points = nodes.values + listOfNotNull(view.point)
-    if (points.isEmpty()) return
-    val r = view.radiusM ?: 0.0
-    val west = minOf(points.minOf { it.east }, view.point?.east?.minus(r) ?: Double.MAX_VALUE)
-    val east = maxOf(points.maxOf { it.east }, view.point?.east?.plus(r) ?: -Double.MAX_VALUE)
-    val south = minOf(points.minOf { it.north }, view.point?.north?.minus(r) ?: Double.MAX_VALUE)
-    val north = maxOf(points.maxOf { it.north }, view.point?.north?.plus(r) ?: -Double.MAX_VALUE)
+private fun DrawScope.drawMap(view: DrivingView, focus: GroundPoint, span: Double,
+                              window: RoadWindow, measurer: TextMeasurer) {
+    val nodes = view.map.nodes
+    val west = focus.east - span
+    val east = focus.east + span
+    val south = focus.north - span
+    val north = focus.north + span
     val inset = 32.dp.toPx()
     val bottom = if (view.marker == Marker.LAST) 48.dp.toPx() else 0f
     val scale = min((size.width - 2*inset) / (east-west).coerceAtLeast(1.0),
@@ -154,7 +162,7 @@ private fun DrawScope.drawMap(view: DrivingView) {
     for (x in 0..(size.width/grid).toInt()) for (y in 0..(size.height/grid).toInt()) {
         drawCircle(Color(0xFFC3CFDC), 1.dp.toPx(), Offset(x*grid, y*grid))
     }
-    val roads = view.map.roads.mapNotNull { (from, to) ->
+    val roads = window.roads.mapNotNull { (from, to) ->
         val a = nodes[from] ?: return@mapNotNull null
         val b = nodes[to] ?: return@mapNotNull null
         project(a) to project(b)
@@ -172,10 +180,31 @@ private fun DrawScope.drawMap(view: DrivingView) {
         drawCircle(white, 7.dp.toPx(), it)
         drawCircle(ink, 4.dp.toPx(), it)
     }
+    // Bound layout work on dense graphs and keep labels off the position and destination.
+    if (view.map.labels.isNotEmpty() && view.marker != Marker.ESTIMATE) {
+        val pad = 3.dp.toPx()
+        val occupied = listOfNotNull(view.point?.let(::project), path.lastOrNull())
+            .map { Rect(it, 18.dp.toPx()) }.toMutableList()
+        val style = TextStyle(color = ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        for (id in window.junctions.take(24)) {
+            if (occupied.size >= 8) break
+            val label = view.map.labels[id] ?: continue
+            val anchor = project(nodes.getValue(id))
+            val layout = measurer.measure(label, style, maxLines = 1)
+            val x = anchor.x + 6.dp.toPx()
+            val y = anchor.y - layout.size.height - 6.dp.toPx()
+            val box = Rect(x - pad, y - pad, x + layout.size.width + pad, y + layout.size.height + pad)
+            if (box.top < 0 || box.left < 0 || box.bottom > size.height - bottom ||
+                box.right > size.width || occupied.any { it.overlaps(box) }) continue
+            occupied.add(box)
+            drawRect(white.copy(alpha = 0.88f), box.topLeft, box.size)
+            drawText(layout, topLeft = Offset(x, y))
+        }
+    }
     val p = project(view.point ?: return)
     when (view.marker) {
         Marker.ESTIMATE -> {
-            val radius = (r * scale).toFloat()
+            val radius = ((view.radiusM ?: return) * scale).toFloat()
             drawCircle(Color(0xFFFFE1A6).copy(alpha = .84f), radius, p)
             val circle = Path().apply { addOval(androidx.compose.ui.geometry.Rect(p, radius)) }
             clipPath(circle) {

@@ -11,6 +11,20 @@ import java.io.File
 import javax.imageio.ImageIO
 
 class DrivingTest {
+    @Test fun spatialQueryPreservesCrossingEdgesAndExcludesDistantRoads() {
+        val points = (0..1000).associate { it.toString() to GroundPoint(it * 10.0, 0.0) }
+        val edges = points.keys.zipWithNext() + listOf("0" to "1000", "1000" to "0")
+        val graph = LocalDiagram(points, edges, "Test")
+        for (x in 0..10000 step 125) {
+            val window = graph.nearby(GroundPoint(x.toDouble(), 5.0), 5.0)
+            assertEquals(points.filterValues { it.east in (x-5.0)..(x+5.0) }.keys, window.junctions.toSet())
+            val expected = edges.filter { (a,b) ->
+                minOf(a.toInt(), b.toInt()) * 10 <= x + 5 && maxOf(a.toInt(), b.toInt()) * 10 >= x - 5
+            }
+            assertEquals(expected.toSet(), window.roads.toSet())
+        }
+    }
+
     private val second = 1_000_000_000L
     private val timeout = 3 * second
     private val fix = ReliableFix(GroundPoint(60.0, 120.0), second, 0f)
@@ -22,7 +36,7 @@ class DrivingTest {
         "i" to GroundPoint(300.0, 80.0), "j" to GroundPoint(0.0, 80.0),
         "k" to GroundPoint(300.0, 160.0), "l" to GroundPoint(0.0, 160.0)),
         listOf("a" to "g", "d" to "h", "e" to "f", "i" to "j", "k" to "l", "b" to "d"),
-        "AeroNavis · Synthetic route · MIT")
+        "AeroNavis · Synthetic route · MIT", mapOf("b" to "West gate", "d" to "East gate"))
     private val good = DriveFrame(Condition.GOOD, diagram, listOf("a","b","c","d"), fix,
         "Turn right", 120.0, BoundedEstimate(GroundPoint(60.0, 200.0), 64.0, 15*second))
     private fun show(condition: Condition, age: Long = 1) =

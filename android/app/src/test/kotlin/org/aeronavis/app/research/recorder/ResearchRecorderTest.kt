@@ -28,6 +28,24 @@ class ResearchRecorderTest {
         }
     }
 
+    @Test
+    fun workerWriteFailureRefusesPublication() {
+        val root = Files.createTempDirectory("chunk-failure").toFile()
+        try {
+            val broken = object : ArchiveCipher by newCipher() {
+                override fun encrypt(plaintext: ByteArray): ByteArray = throw java.io.IOException("disk full")
+            }
+            val recorder = ResearchTripRecorder(root, broken, flushThresholdBytes = 1)
+            assertTrue(recorder.startSession(validConsent(), validSpec(), 1000) is RecorderStartResult.Started)
+            assertTrue(recorder.recordImu(sample(1), 1001))
+            assertFalse(recorder.stopAndFinalize())
+            assertFalse(recorder.isActive())
+            assertFalse(File(root, "research_archives/" + validSpec().driveId).exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
     private fun newCipher(): ArchiveCipher {
         val kg = KeyGenerator.getInstance("AES").apply { init(128) }
         return AesGcmArchiveCipher(kg.generateKey())
@@ -251,5 +269,70 @@ class ResearchRecorderTest {
                 }
             }
         } finally { root.deleteRecursively() }
+    }
+
+    @Test
+    fun chunkedStreamingFlushesMultipleEncryptedChunksAndWipesOnAbandon() {
+        val root = Files.createTempDirectory("chunked-stream").toFile()
+        try {
+            // Tiny 256-byte flush threshold forces many encrypted chunk flushes.
+            val recorder = ResearchTripRecorder(
+                privateRootDir = root,
+                cipher = newCipher(),
+                maxStreamBytes = 1024 * 1024L,
+                flushThresholdBytes = 256
+            )
+            assertTrue(recorder.startSession(validConsent(), validSpec("drive-chunked-01"), 1000) is RecorderStartResult.Started)
+            repeat(50) { i ->
+                assertTrue(recorder.recordImu(sample(i), 1100))
+                assertTrue(recorder.recordImu(sample(i, "GYRO"), 1100))
+            }
+            assertTrue(recorder.recordGnss(GnssRecord(validSpec().bootEpoch, 0, 1_000_000_000L,
+                1_001_000_000L, "GOOD", 2.0, DoubleArray(3)), 1100))
+            assertTrue(recorder.stopAndFinalize())
+
+            val dest = File(root, "export-chunked")
+            assertTrue(recorder.exportDecryptedArchive("drive-chunked-01", dest, 1500))
+            val accelLines = File(dest, "accel.jsonl").readLines()
+            val gyroLines = File(dest, "gyro.jsonl").readLines()
+            assertTrue(accelLines.size == 50)
+            assertTrue(gyroLines.size == 50)
+            assertFalse(File(root, "research_archives/drive-chunked-01/accel.chunks.enc").exists())
+
+            // Abandoned session must wipe temporary chunk files.
+            assertTrue(recorder.startSession(validConsent(), validSpec("drive-chunked-abandon"), 1000) is RecorderStartResult.Started)
+            repeat(20) { i ->
+                assertTrue(recorder.recordImu(sample(i), 1100))
+            }
+            recorder.stopAndAbandon()
+            assertFalse(File(root, "research_staging/drive-chunked-abandon").exists())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun streamSizeCapPreventsUnboundedGrowthAndRefusesFinalize() {
+        val root = Files.createTempDirectory("stream-cap").toFile()
+        try {
+            val recorder = ResearchTripRecorder(
+                privateRootDir = root,
+                cipher = newCipher(),
+                maxStreamBytes = 512L,
+                flushThresholdBytes = 128
+            )
+            assertTrue(recorder.startSession(validConsent(), validSpec("drive-capped-01"), 1000) is RecorderStartResult.Started)
+            repeat(20) { i ->
+                recorder.recordImu(sample(i), 1100)
+                recorder.recordImu(sample(i, "GYRO"), 1100)
+            }
+            assertTrue(recorder.recordGnss(GnssRecord(validSpec().bootEpoch, 0, 1_000_000_000L,
+                1_001_000_000L, "GOOD", 2.0, DoubleArray(3)), 1100))
+            assertFalse(recorder.stopAndFinalize())
+            assertFalse(File(root, "research_archives/drive-capped-01").exists())
+            assertTrue(recorder.droppedEventCount() > 0L)
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

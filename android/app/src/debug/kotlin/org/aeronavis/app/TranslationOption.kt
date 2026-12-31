@@ -14,7 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.aeronavis.core.voice.MayuraTranslator
+import com.aeronavis.core.voice.VoiceGateway
 import com.aeronavis.core.voice.VoiceLanguage
 import com.aeronavis.core.voice.VoiceNavigationCoordinator
 import org.aeronavis.app.trip.coordinator.TripTranslation
@@ -37,12 +37,8 @@ internal fun TranslationOption(language: VoiceLanguage, enabled: Boolean, change
     }
 }
 
-internal fun Application.tripTranslation(language: VoiceLanguage): TripTranslation? {
-    val translator = try {
-        MayuraTranslator(BuildConfig.VOICE_PROXY_ORIGIN)
-    } catch (_: IllegalArgumentException) {
-        return null
-    }
+internal fun Application.tripTranslation(language: VoiceLanguage, gateway: VoiceGateway): TripTranslation? {
+    val translator = gateway.translation
     val connectivity = getSystemService(ConnectivityManager::class.java) ?: return null
     return TripTranslation(VoiceNavigationCoordinator(null, translator = translator), language) {
         connectivity.getNetworkCapabilities(connectivity.activeNetwork)

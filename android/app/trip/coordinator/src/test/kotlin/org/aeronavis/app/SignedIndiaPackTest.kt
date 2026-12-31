@@ -1,0 +1,216 @@
+package org.aeronavis.app
+
+import com.aeronavis.core.maps.router.RouteRequest
+import com.aeronavis.core.maps.router.RouteStatus
+import java.nio.file.Files
+import java.nio.file.Paths
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.util.Base64
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+import com.google.gson.JsonParser
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.*
+import org.aeronavis.app.trip.coordinator.Stage
+import kotlinx.coroutines.flow.first
+import org.aeronavis.regions.AllIndiaCatalog
+import org.aeronavis.regions.BoundingBox
+import org.aeronavis.regions.Junction
+import org.aeronavis.regions.LoadedRegionPack
+import org.aeronavis.regions.MapLibreRegionViewport
+import org.aeronavis.regions.RegionGraphData
+import org.aeronavis.regions.RegionGraphEdge
+import org.aeronavis.regions.IndiaPackService
+import org.aeronavis.storage.transfer.RegionTransfer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class SignedIndiaPackTest {
+    @get:Rule val tempFolder = TemporaryFolder()
+
+    @Test fun midEdgeStartBeyondJunctionRadiusCannotTakeShortcutBehindDriver() = runBlocking {
+        val places = mapOf(
+            "a" to Junction("West", 0.0, 0.0),
+            "b" to Junction("East", 0.0, 0.004),
+            "c" to Junction("North", 0.001, 0.0)
+        )
+        val graph = RegionGraphData(places.keys, listOf(
+            RegionGraphEdge("a", "b", 445.0, true, instruction = "Turn east"),
+            RegionGraphEdge("a", "c", 111.0, true, instruction = "Turn north"),
+            RegionGraphEdge("b", "c", 459.0, true, instruction = "Continue northwest")
+        ), junctions = places)
+        val viewport = MapLibreRegionViewport("test", "Test", 0.0, 0.0,
+            BoundingBox(-0.01, -0.01, 0.01, 0.01), tempFolder.root.toPath(), "1")
+        val region = IndiaRegionRouterBridge.toRouter(LoadedRegionPack(viewport, graph, false), digest = "test")
+        val preview = requireNotNull(region.preview("a", "c"))
+        assertEquals(listOf("a", "c"), preview.route.geometryNodes)
+        val trips = TripController()
+        var now = 1_000_000_000L
+        val id = requireNotNull(trips.startGuidance(preview.plan, true, Dispatchers.Unconfined, { now }) { Access.READY })
+        assertTrue(trips.attach(id) {})
+        val flow = requireNotNull(trips.state.value.journey)
+        try {
+            for (lon in listOf(0.0018, 0.0019, 0.002)) {
+                now += 1_000_000_000L
+                trips.location(id, Access.READY, now, 0.0, lon, 2.0, speed = 11.13, course = Math.PI / 2)
+            }
+            val live = withTimeout(3000) { flow.first { it.stage == Stage.GUIDING } }
+            assertEquals(listOf("a", "b", "c"), live.route?.geometryNodes)
+            assertEquals(222.5, requireNotNull(live.nextDistanceM), 1.0)
+            now += 1_000_000_000L
+            trips.location(id, Access.READY, now, 0.0, 0.0021, 2.0, speed = 11.13, course = 3 * Math.PI / 2)
+            assertEquals(Stage.PAUSED, flow.value.stage)
+            assertEquals(null, flow.value.instruction)
+        } finally {
+            trips.stop(id)
+        }
+    }
+
+    @Test fun publicationChecksAnEphemeralRsaSignatureAndEveryCatalogEntry() {
+        val key = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val encoder = Base64.getEncoder()
+        fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256")
+            .digest(bytes).joinToString("") { "%02x".format(it) }
+        val root = tempFolder.newFolder("publication").toPath()
+        val fixture = ZipFile(requireNotNull(System.getProperty("indiaTestPack"))).use { zip ->
+            zip.entries().asSequence().associate { entry ->
+                entry.name to zip.getInputStream(entry).use { it.readBytes() }
+            }.toMutableMap()
+        }
+        val manifest = JsonParser.parseString(fixture.getValue("manifest.json").decodeToString()).asJsonObject
+        manifest.addProperty("signing_key_id", digest(key.public.encoded))
+        val raw = (manifest.toString() + "\n").toByteArray()
+        fixture["manifest.json"] = raw
+        fixture["manifest.sig"] = Signature.getInstance("SHA256withRSA").run {
+            initSign(key.private)
+            update(raw)
+            encoder.encode(sign())
+        }
+        val archive = root.resolve("in-del-pragati-v1/2026.12.24/pack.zip")
+        Files.createDirectories(archive.parent)
+        ZipOutputStream(Files.newOutputStream(archive)).use { zip ->
+            for ((name, bytes) in fixture) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        // Only the catalog resource is needed to exercise the host reader.
+        val container = root.resolve("test-catalog.zip")
+        val entry = """{"region_id":"in-del-pragati-v1","version":"2026.12.24","sequence":1,
+            "name":"Fixture","state_or_ut":"Test","kind":"CITY","download_url":"https://example.invalid",
+            "bbox":{"min_lat":28.6,"max_lat":28.62,"min_lon":77.23,"max_lon":77.25},
+            "archive_bytes":${Files.size(archive)},"expanded_bytes":1000000,
+            "sha256":"${digest(Files.readAllBytes(archive))}"}"""
+        fun checkCatalog(entries: String) {
+            ZipOutputStream(Files.newOutputStream(container)).use {
+                it.putNextEntry(ZipEntry("all_india_regions.json"))
+                it.write("""{"regions":[$entries]}""".toByteArray())
+                it.closeEntry()
+            }
+            IndiaPublication.main(arrayOf(container.toString(), encoder.encodeToString(key.public.encoded), root.toString()))
+        }
+        checkCatalog(entry)
+        val missing = entry.replace("in-del-pragati-v1", "in-missing-v1")
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { checkCatalog("$entry,$missing") }
+    }
+
+    @Test
+    fun signedPythonPackSurvivesRestartAndRejectsTampering() = runBlocking {
+        val archive = Paths.get(requireNotNull(System.getProperty("indiaTestPack")))
+        val bytes = Files.readAllBytes(archive)
+        val entry = AllIndiaCatalog.load().first().copy(
+            regionId = "in-del-pragati-v1", version = "2026.12.24", sequence = 1,
+            bbox = org.aeronavis.regions.BoundingBox(28.60, 77.23, 28.62, 77.25),
+            archiveBytes = bytes.size.toLong(),
+            sha256 = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        )
+        val verifier = RegionTransfer.SignatureVerifier { key, raw, signature ->
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec("test-only".toByteArray(), "HmacSHA256"))
+            key == "test" && mac.doFinal(raw).joinToString("") { "%02x".format(it) } == signature
+        }
+        IndiaPublication.verify(entry, archive, verifier)
+        assertTrue(runCatching { IndiaPublication.verify(entry, archive, IndiaPublisher("")) }.isFailure)
+        val root = tempFolder.newFolder("python-pack").toPath()
+        val controller = IndiaRegionController(verifier = verifier)
+        val ready = controller.importRegion(entry, root) { bytes.inputStream() }
+        assertTrue(ready.toString(), ready is RegionSelectionState.Ready)
+        val region = (ready as RegionSelectionState.Ready).region
+        assertTrue(Files.isRegularFile(region.viewport.mbtilesPath))
+        val route = region.router.submitRequest(RouteRequest("test", 1, entry.version, "a", "b"))
+        assertEquals(RouteStatus.SUCCESS, route.status)
+        assertEquals(42.0, route.totalDistanceM, 0.0)
+        assertEquals(null, region.preview("b", "a"))
+        val preview = requireNotNull(region.preview("a", "b"))
+        assertEquals("East gate", preview.plan.diagram.labels["b"])
+        assertEquals("Continue to East gate", preview.route.maneuvers.single().instruction)
+        val trips = TripController()
+        var now = 1_000_000_000L
+        val id = requireNotNull(trips.startGuidance(preview.plan, true, Dispatchers.Unconfined, { now }) { Access.READY })
+        assertTrue(trips.attach(id) {})
+        val journey = requireNotNull(trips.state.value.journey)
+        assertEquals(Stage.ACQUIRING, journey.value.stage)
+        fun fixes(lon: Double) {
+            repeat(3) {
+                now += 1_000_000_000L
+                trips.location(id, Access.READY, now, 28.61, lon, 2.0)
+            }
+        }
+        fixes(77.24)
+        val guiding = withTimeout(3000) { journey.first { it.stage == Stage.GUIDING } }
+        assertEquals("Continue to East gate", guiding.instruction)
+        fixes(77.24043)
+        assertEquals(Stage.ARRIVED, journey.value.stage)
+        trips.stop(id)
+
+        suspend fun startOnRoad(course: Double?) {
+            val plan = requireNotNull(region.preview("a", "b")).plan
+            val live = requireNotNull(trips.startGuidance(plan, true, Dispatchers.Unconfined, { now }) { Access.READY })
+            assertTrue(trips.attach(live) {})
+            val flow = requireNotNull(trips.state.value.journey)
+            for (fraction in listOf(0.3, 0.4, 0.5)) {
+                now += 1_000_000_000L
+                trips.location(live, Access.READY, now, 28.61, 77.24 + fraction * 0.00043, 2.0,
+                    speed = 4.2, course = course)
+            }
+            if (course == Math.PI / 2) {
+                val active = withTimeout(3000) { flow.first { it.stage == Stage.GUIDING } }
+                assertEquals("Continue on the current road", active.instruction)
+                assertEquals(21.0, requireNotNull(active.nextDistanceM), 1.0)
+            } else {
+                assertEquals(Stage.PAUSED, flow.value.stage)
+                assertEquals(null, flow.value.route)
+                assertEquals(null, flow.value.pending)
+            }
+            trips.stop(live)
+        }
+        startOnRoad(null)
+        startOnRoad(3 * Math.PI / 2)
+        startOnRoad(Math.PI / 2)
+        val dir = IndiaPackService.regionDir(root, entry)
+        // Simulate termination immediately after the old directory was renamed.
+        Files.move(dir, dir.resolveSibling(".backup-" + entry.version))
+        val reopened = IndiaRegionController(verifier = verifier)
+        assertTrue(reopened.selectRegion(entry, root) is RegionSelectionState.Ready)
+        assertTrue(reopened.importRegion(entry.copy(sha256 = "0".repeat(64)), root) {
+            bytes.inputStream()
+        } is RegionSelectionState.Failed)
+        assertTrue(reopened.importRegion(entry.copy(bbox = org.aeronavis.regions.BoundingBox(
+            28.60, 77.23, 28.62, 77.2401)), root) { bytes.inputStream() } is RegionSelectionState.Failed)
+        assertTrue(reopened.selectRegion(entry.copy(sequence = 2), root) is RegionSelectionState.Failed)
+        assertTrue(IndiaRegionController().selectRegion(entry, root) is RegionSelectionState.Failed)
+        assertTrue(reopened.importRegion(entry, root) { byteArrayOf(1).inputStream() } is RegionSelectionState.Failed)
+        assertTrue(reopened.selectRegion(entry, root) is RegionSelectionState.Ready)
+        val graph = dir.resolve("graph.json").toFile()
+        graph.writeText(graph.readText().replace("42", "41"))
+        assertTrue(reopened.selectRegion(entry, root) is RegionSelectionState.Failed)
+    }
+}

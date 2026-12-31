@@ -11,7 +11,8 @@ data class GraphEdge(
     val from: String,
     val to: String,
     val distanceM: Double,
-    val carAllowed: Boolean = true
+    val carAllowed: Boolean = true,
+    val instruction: String? = null
 )
 
 data class RouteRequest(
@@ -19,7 +20,9 @@ data class RouteRequest(
     val requestId: Long,
     val regionVersion: String,
     val startNode: String,
-    val endNode: String
+    val endNode: String,
+    // A confirmed mid-edge origin must traverse this directed edge first.
+    val firstHop: String? = null
 )
 
 data class Maneuver(

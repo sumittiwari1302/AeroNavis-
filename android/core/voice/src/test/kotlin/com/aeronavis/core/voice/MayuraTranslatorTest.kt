@@ -16,6 +16,26 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class MayuraTranslatorTest {
+    @Test fun gatewayAuthenticatesAllThreeRequestsWithoutProviderSecrets() {
+        val paths = mutableSetOf<String>()
+        val token = "t".repeat(32)
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals("Bearer $token", request.header("Authorization"))
+            assertNull(request.header("api-subscription-key"))
+            assertFalse(request.url.toString().contains(token))
+            paths.add(request.url.encodedPath.substringAfterLast('/'))
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(401)
+                .message("Unauthorized").body("{}".toResponseBody()).build()
+        }.build()
+        assertThrows(IllegalArgumentException::class.java) { VoiceGateway(origin, "short") }
+        val gateway = VoiceGateway(origin, token, transport)
+        assertNull(gateway.translation.translate(english, VoiceLanguage.HI_IN))
+        assertNull(gateway.speech.synthesize(english, VoiceLanguage.EN_IN))
+        assertTrue(gateway.recognition.transcribe(byteArrayOf(1), VoiceLanguage.EN_IN) is TranscribeResult.Rejected)
+        assertEquals(setOf("translate", "synthesize", "transcribe"), paths)
+    }
+
     private val english = "Turn left at \"Park\" in 200 m"
     private val hindi = "200 मीटर बाद पार्क पर बाएँ मुड़ें"
     private val calls = AtomicInteger()

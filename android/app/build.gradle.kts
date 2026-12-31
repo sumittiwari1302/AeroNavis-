@@ -13,6 +13,9 @@ android {
         minSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 36
+        val publisher = providers.gradleProperty("indiaPublisherSpki").orNull.orEmpty()
+        require(publisher.matches(Regex("[A-Za-z0-9+/]*={0,2}"))) { "Expected base64 publisher SPKI" }
+        buildConfigField("String", "INDIA_PUBLISHER_SPKI", "\"$publisher\"")
         versionCode = 1
         versionName = "0.1.0"
     }

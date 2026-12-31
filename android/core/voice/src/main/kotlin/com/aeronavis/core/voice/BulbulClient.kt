@@ -28,12 +28,14 @@ object PcmClip {
     }
 }
 
-class BulbulClient(origin: String) {
+class BulbulClient internal constructor(origin: String, client: OkHttpClient) {
+    constructor(origin: String) : this(origin, OkHttpClient())
+
     private val endpoint = origin.toHttpUrl().apply {
         require(isHttps && username.isEmpty() && password.isEmpty() && encodedPath == "/" &&
             query == null && fragment == null)
     }.newBuilder().addPathSegments("api/v1/voice/synthesize").build()
-    private val http = OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(false)
+    private val http = client.newBuilder().followRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(2,TimeUnit.SECONDS).build()
 
     fun synthesize(text: String, language: VoiceLanguage): ByteArray? {

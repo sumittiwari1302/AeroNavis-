@@ -1,6 +1,7 @@
 name: Android
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: [develop, main]
     paths: ['android/**', 'ml/src/data/**', 'tools/pack-builder/**', 'tools/pack-delivery/**', 'docs/validation/device-audit/**', 'docs/validation/qualification/eligibility_table.json', '.github/workflows/android-ci.yml']
@@ -44,3 +45,32 @@ jobs:
         run: |
           python3 app/release/check_baseline.py app/build/outputs/apk/debug/*.apk
           python3 app/release/check_baseline.py --release app/build/outputs/apk/release/*.apk
+
+      - name: Verify history, privacy controls and foreground service on a disposable emulator
+        if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          image='system-images;android-35;google_apis;x86_64'
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$sdk/sdkmanager" "emulator" "$image"
+          "$sdk/avdmanager" create avd -n audit -k "$image" --device pixel_6 <<< no
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          export ANDROID_SERIAL=emulator-5554
+          "$ANDROID_HOME/emulator/emulator" -avd audit -port 5554 -no-window -no-audio -no-snapshot \
+            -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          timeout 300 bash -c 'until [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 2; done'
+          adb shell input keyevent 82
+          adb install -t app/build/outputs/apk/debug/app-debug.apk
+          adb install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          pkg=org.aeronavis.app
+          cases="$pkg.HistoryDeviceTest,$pkg.TripServiceDeviceTest#historyIsReachableFromBrowse,$pkg.TripServiceDeviceTest#recreateThenStopUsingPublishedNotification"
+          timeout 240 adb shell am instrument -w -r -e class "$cases" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" \
+            | tr -d '\r' | tee "$RUNNER_TEMP/instrumentation.txt"
+          result="$RUNNER_TEMP/instrumentation.txt"
+          test "$(grep -c '^INSTRUMENTATION_STATUS_CODE: 0$' "$result")" -eq 3
+          grep -Fx 'INSTRUMENTATION_CODE: -1' "$result"
+          if grep -Eq 'INSTRUMENTATION_FAILED|^INSTRUMENTATION_STATUS_CODE: -' "$result"; then exit 1; fi

@@ -294,6 +294,26 @@ class TripCoordinatorTest {
         owner.stop {}
     }
 
+    @Test fun malformedFixBlocksOlderCallbacksButFutureTimeDoesNotPoisonRecovery() = journey { plan ->
+        val owner = TripCoordinator("invalid", plan, control, { clock }, { true })
+        try {
+            owner.observe("C")
+            withTimeout(3000) { owner.state.first { it.stage == Stage.GUIDING } }
+            val point = fixes.getValue("C")
+            clock += 1_000_000_000L
+            owner.location(clock, Double.NaN, point.longitude, 1.0)
+            for (delay in 3L downTo 0L) owner.location(clock - delay, point.latitude, point.longitude, 1.0)
+            assertEquals(Stage.PAUSED, owner.state.value.stage)
+            assertNull(owner.state.value.instruction)
+            owner.location(Long.MAX_VALUE, point.latitude, point.longitude, 1.0)
+            owner.observe("C")
+            assertEquals(Stage.GUIDING, owner.state.value.stage)
+        } finally {
+            owner.stop {}
+            released.await()
+        }
+    }
+
     @Test fun weakFixSuppressesGoodStatusAndCannotBeReplacedByOlderFixes() = journey { plan ->
         val owner = TripCoordinator("weak", plan, control, { clock }, { true })
         try {

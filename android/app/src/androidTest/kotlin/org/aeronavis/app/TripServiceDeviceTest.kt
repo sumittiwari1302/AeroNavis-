@@ -75,7 +75,7 @@ class TripServiceDeviceTest {
             android.location.Criteria.POWER_LOW,android.location.Criteria.ACCURACY_FINE)
         try {
             manager.setTestProviderEnabled(gps,true)
-            click("Preview routes")
+            click(ui.activity.getString(R.string.debug_routes))
             click("Preview route")
             ui.waitUntil(10000) { ui.onAllNodesWithText("Proceed from B to C").fetchSemanticsNodes().isNotEmpty() }
             click("Start guidance")

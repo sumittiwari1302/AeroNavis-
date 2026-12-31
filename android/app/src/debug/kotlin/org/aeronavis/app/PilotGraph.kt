@@ -2,7 +2,6 @@ package org.aeronavis.app
 
 import com.aeronavis.core.fusion.nominal.EnuOrigin
 import com.aeronavis.core.maps.router.*
-import com.aeronavis.core.navigation.matching.RoadSegmentCandidate
 import com.google.gson.JsonParser
 import org.aeronavis.app.trip.coordinator.*
 import org.aeronavis.driving.GroundPoint
@@ -12,7 +11,6 @@ import org.aeronavis.preview.*
 import org.aeronavis.storage.regions.Snapshot
 import kotlin.io.path.isRegularFile
 import kotlin.io.path.readText
-import kotlin.math.hypot
 
 /** Fixture adapter only. The pilot has labelled junctions, no surveyed road geometry. */
 internal class PilotGraph(private val snapshot: Snapshot, junctions: Map<String, Point>? = null) {
@@ -82,20 +80,7 @@ internal class PilotGraph(private val snapshot: Snapshot, junctions: Map<String,
             route.geometryNodes.size < 2 || route.geometryNodes.first() != start.nodeId ||
             route.geometryNodes.last() != end || end !in points) return null
         return LivePlan(pack, requestId, end, origin, diagram, candidates = { pose ->
-            val position = requireNotNull(pose.positionEnu)
-            val velocity = pose.velocityEnu
-            val course = velocity?.takeIf { hypot(it[0],it[1]) >= 1.5 }?.let { kotlin.math.atan2(it[0],it[1]) }
-            val junctions = diagram.nodes.map { (node, xy) ->
-                RoadSegmentCandidate(node, hypot(xy.east - position[0], xy.north - position[1]))
-            }
-            val near = junctions.filter { it.distanceM <= (pose.horizontalBoundM ?: 0.0) }.map { it.segmentId }
-            junctions + diagram.roads.mapNotNull { (from,to) ->
-                if (from in near || to in near) return@mapNotNull null
-                val a = diagram.nodes.getValue(from)
-                val b = diagram.nodes.getValue(to)
-                com.aeronavis.core.navigation.matching.projectRoad(from,to,a.east,a.north,b.east,b.north,
-                    position[0],position[1],course)
-            }
+            diagram.roadCandidates(pose)
         }, accepts = router::accepts, calculate = { ticket ->
             Reply(pack, router.submitRequest(ticket.request))
         }, healthy = {

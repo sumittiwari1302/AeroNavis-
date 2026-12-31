@@ -40,9 +40,102 @@ ALLOWED_AUDIO_TYPES = {"audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp3", "a
 app = FastAPI(title="AeroNavis Sarvam Voice Proxy", version="1.0.0")
 
 
-_calls: deque[float] = deque()
-_lock = Lock()
 CALLS_PER_MINUTE = 60
+MAX_RATE_LIMIT_CLIENTS = 1024
+_RATE_WINDOW_SEC = 60.0
+
+
+class SlidingWindowRateLimiter:
+    """Thread-safe per-client sliding-window limiter with bounded bucket eviction."""
+
+    def __init__(
+        self,
+        limit: int | None = None,
+        window_sec: float = _RATE_WINDOW_SEC,
+        max_clients: int = MAX_RATE_LIMIT_CLIENTS,
+    ) -> None:
+        self.limit = limit
+        self.window_sec = window_sec
+        self.max_clients = max_clients
+        self._buckets: dict[str, deque[float]] = {}
+        self._lock = Lock()
+
+    def clear(self) -> None:
+        with self._lock:
+            self._buckets.clear()
+
+    def allow(self, client_id: str, now: float | None = None) -> bool:
+        effective_limit = CALLS_PER_MINUTE if self.limit is None else self.limit
+        with self._lock:
+            ts = time.monotonic() if now is None else now
+            cutoff = ts - self.window_sec
+            bucket = self._buckets.get(client_id)
+            if bucket is None:
+                if len(self._buckets) >= self.max_clients:
+                    self._evict_expired_locked(cutoff)
+                if len(self._buckets) >= self.max_clients:
+                    return False
+                bucket = deque()
+                self._buckets[client_id] = bucket
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= effective_limit:
+                return False
+            bucket.append(ts)
+            return True
+
+    def _evict_expired_locked(self, cutoff: float) -> None:
+        stale = [key for key, queue in self._buckets.items() if not queue or queue[-1] <= cutoff]
+        for key in stale:
+            del self._buckets[key]
+
+
+_rate_limiter = SlidingWindowRateLimiter()
+
+
+def _configured_tokens() -> dict[str, str]:
+    """Load configured client_id -> bearer_token mappings (minimum 32 chars each)."""
+    def valid(secret: str) -> bool:
+        return 32 <= len(secret) <= 512 and all("!" <= c <= "~" and c != "," for c in secret)
+
+    tokens: dict[str, str] = {}
+    multi = os.getenv("VOICE_GATEWAY_TOKENS", "").strip()
+    if multi:
+        for entry in multi.split(","):
+            entry = entry.strip()
+            if not entry:
+                continue
+            client_id, sep, secret = entry.partition(":")
+            client_id = client_id.strip()
+            secret = secret.strip()
+            if sep and client_id and valid(secret):
+                if client_id in tokens or secret in tokens.values():
+                    return {}
+                tokens[client_id] = secret
+    shared = os.getenv("VOICE_GATEWAY_TOKEN", "").strip()
+    if valid(shared):
+        if "default" in tokens or shared in tokens.values():
+            return {}
+        tokens["default"] = shared
+    return tokens
+
+
+def _authenticate_client(auth_header: str, tokens: dict[str, str]) -> str | None:
+    """Compare bearer credentials in constant time across all configured clients."""
+    supplied = auth_header.encode("utf-8")
+    matched: str | None = None
+    for client_id, expected_secret in tokens.items():
+        expected = ("Bearer " + expected_secret).encode("utf-8")
+        if secrets.compare_digest(supplied, expected):
+            matched = client_id
+    return matched
+
+
+def _check_rate_limit_backend() -> bool:
+    """Fail closed unless the configured rate-limit backend is ready."""
+    backend = os.getenv("VOICE_RATE_LIMIT_BACKEND", "memory").strip().lower()
+    # Reject distributed modes until a shared backend is configured.
+    return backend in ("", "memory")
 
 
 @app.exception_handler(RequestValidationError)
@@ -53,15 +146,18 @@ async def invalid_input(request, exc):
 @app.middleware("http")
 async def admission(request, call_next):
     if request.method == "POST":
-        token = os.getenv("VOICE_GATEWAY_TOKEN", "").strip()
-        if len(token) < 32:
+        tokens = _configured_tokens()
+        if not tokens or not _check_rate_limit_backend():
             return JSONResponse({"detail": "Gateway unavailable"}, status_code=503)
-        supplied = request.headers.get("authorization", "").encode()
-        if not secrets.compare_digest(supplied, ("Bearer " + token).encode()):
+        if len(request.headers.getlist("authorization")) != 1:
+            return JSONResponse({"detail": "Gateway authentication required"}, status_code=401)
+        client_id = _authenticate_client(request.headers.get("authorization", ""), tokens)
+        if client_id is None:
             return JSONResponse({"detail": "Gateway authentication required"}, status_code=401)
         size = request.headers.get("content-length", "")
         if (
-            not size.isascii()
+            len(request.headers.getlist("content-length")) != 1
+            or not size.isascii()
             or not size.isdigit()
             or len(size) > 10
             or "transfer-encoding" in request.headers
@@ -70,13 +166,12 @@ async def admission(request, call_next):
         limit = MAX_AUDIO_BYTES + 16384 if request.url.path.endswith("/transcribe") else 16384
         if int(size) > limit:
             return JSONResponse({"detail": "Request too large"}, status_code=413)
-        with _lock:
-            now = time.monotonic()
-            while _calls and _calls[0] <= now - 60:
-                _calls.popleft()
-            if len(_calls) >= CALLS_PER_MINUTE:
-                return JSONResponse({"detail": "Voice limit reached"}, status_code=429)
-            _calls.append(now)
+        if not _rate_limiter.allow(client_id):
+            return JSONResponse(
+                {"detail": "Voice limit reached"},
+                status_code=429,
+                headers={"Retry-After": "60"},
+            )
     return await call_next(request)
 
 
@@ -134,6 +229,9 @@ def _response(body: bytearray, field: str) -> dict[str, Any]:
             data["audios"] = [base64.b64encode(normalized.getvalue()).decode("ascii")]
         elif not isinstance(value, str) or not value.strip() or len(value) > 4096:
             raise ValueError
+        else:
+            # Reject unpaired surrogates before the JSON response encoder runs.
+            value.encode("utf-8")
         return data
     except (ValueError, KeyError, TypeError, EOFError, wave.Error, OverflowError, RecursionError):
         raise HTTPException(status_code=502, detail="Invalid voice response") from None
@@ -201,6 +299,15 @@ async def transcribe_audio(
     }
     if not audio_bytes.startswith(prefixes[file.content_type]):
         raise HTTPException(status_code=415, detail="Mismatched audio format")
+    if file.content_type in ("audio/wav", "audio/x-wav"):
+        try:
+            with wave.open(io.BytesIO(audio_bytes)) as wav:
+                frames = wav.getnframes()
+                expected = frames * wav.getsampwidth() * wav.getnchannels()
+                if not 0 < expected <= len(audio_bytes) or len(wav.readframes(frames)) != expected:
+                    raise ValueError
+        except (EOFError, ValueError, wave.Error, OverflowError, RuntimeError):
+            raise HTTPException(415, "Invalid WAV recording") from None
     lang = SUPPORTED_LANGUAGES[language_code]
     data = await _provider(
         "/speech-to-text",

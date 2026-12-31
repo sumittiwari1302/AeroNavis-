@@ -300,6 +300,71 @@ class TripEstimatorOwnerTest {
         }
     }
 
+    @Test fun delayedGnssCannotRewindFusedPositionOrCountAsRecoveryEvidence() {
+        val owner = TripEstimatorOwner("lag", origin, alignedAtStart = true)
+        owner.processEvent(gnss("lag", "lag", s, 0.0, 0.0))
+        val prior = owner.processEvent(imu("lag", "lag", s + 50 * ms))
+        val delayed = gnss("lag", "lag", s + 20 * ms, 10.0, 0.0).candidate
+        val blocked = owner.observe(delayed) { s + 80 * ms }
+        assertFalse(blocked.authorizesExactManeuver)
+        assertTrue(requireNotNull(prior.positionEnu).contentEquals(blocked.positionEnu))
+        assertEquals(1L, owner.counters.acceptedGnss)
+        assertEquals(1L, owner.counters.rejectedGnss)
+        val next = owner.observe(gnss("lag", "lag", s + 90 * ms, 0.0, 0.45).candidate) { s + 100 * ms }
+        assertEquals(2L, owner.counters.acceptedGnss)
+        assertEquals(EstimatorMode.FUSED_CAR, next.mode)
+    }
+
+    @Test fun callbackSpikesAndDelayedFixesCannotEstablishMount() {
+        val q = doubleArrayOf(1.0, 0.0, 0.0, 0.0)
+        for (delay in listOf(0L, 150 * ms)) {
+            val frame = MountedFrame(doubleArrayOf(0.0, 0.0, 1.0), DoubleArray(3))
+            for (i in 0..500) {
+                val time = s + i * 10 * ms
+                val y = if (delay > 0 || i % 100 == 0) 1.0 else 0.0
+                frame.pair(time, doubleArrayOf(0.0, y, 9.80665), DoubleArray(3), q)
+                if (i % 100 == 0) frame.observe(time + delay, 3.0 + i / 100.0, 0.0, 0.0)
+                assertFalse(frame.aligned)
+            }
+        }
+    }
+
+    @Test
+    fun mountedPairsRequireIndependentForwardFixesThenRevokeOnTilt() {
+        val owner = TripEstimatorOwner("mounted", origin)
+        val motion = TripMotion(owner, origin, parkedAtNs = s)
+        // Vehicle faces north along phone +Y. A stationary gyro has a known offset.
+        for (i in 0..1210) {
+            val t = s + i * 10 * ms
+            val q = if (i < 1200) doubleArrayOf(1.0, 0.0, 0.0, 0.0)
+                else doubleArrayOf(0.8, 0.6, 0.0, 0.0)
+            motion.orientation(t, q)
+            val acceleration = if (i > 600) 1f else 0f
+            motion.accept(CapturedImuSample(ImuSource.GYRO, t, t, floatArrayOf(0f, 0f, 0.01f), 3))
+            motion.accept(CapturedImuSample(ImuSource.ACCEL, t, t, floatArrayOf(0f, acceleration, 9.80665f), 3))
+            if (i % 100 == 0 && i > 0) {
+                motion.checkHealth(t, ThermalLevel.NONE)
+                if (i in 600..1100) {
+                    val dt = (i - 600) / 100.0
+                    val speed = 3.0 + dt
+                    val c = GnssCandidate(t, doubleArrayOf(0.0, 3*dt + dt*dt/2), 2.0, speed, 0.0)
+                    val pose = owner.observe(c) { t }
+                    motion.anchor(pose, 0.0, speed, 0.0)
+                    assertEquals("mount at $i", i >= 900, motion.mounted)
+                    if (i >= 1000) assertEquals(EstimatorMode.FUSED_CAR, pose.mode)
+                }
+            }
+            if (i == 1090) {
+                val pose = owner.uiPoseFlow.value
+                assertEquals(EstimatorMode.FUSED_CAR, pose.mode)
+                assertTrue(requireNotNull(pose.velocityEnu)[1] > 7.5)
+                assertEquals(0.0, requireNotNull(pose.velocityEnu)[0], 0.05)
+            }
+        }
+        assertFalse(motion.mounted)
+        assertEquals(EstimatorMode.SATELLITE_ONLY, owner.uiPoseFlow.value.mode)
+    }
+
     @Test
     fun parkedCheckUsesOrderedPairsWithoutGrantingVehicleAlignment() {
         val owner = TripEstimatorOwner("park", origin)

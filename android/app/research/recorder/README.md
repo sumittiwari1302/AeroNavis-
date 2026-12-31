@@ -10,7 +10,7 @@ Deliverables for **Issue `#13` (`[16/70 P0] Connect opt-in recording to the trip
 
 ## Integration boundary
 
-This component is exercised on the host. The navigation service does not start a research recorder. The caller supplies private storage and key custody. There is no end-user collection workflow here. The pending queue is bounded, but the recorder still retains stream lines in memory until finalization. Measure memory use and move to bounded persistent storage before long sessions.
+This component is exercised on the host. The navigation service does not start a research recorder. The caller supplies private storage and key custody. There is no end-user collection workflow here. The bounded queue writes encrypted chunks to private storage. A worker write failure prevents publication. Finalization still reconstructs one stream at a time in memory, with a default limit of 32 MiB per stream plus encryption and copying overhead. Measure peak memory before long sessions.
 
 ## Software checks
 

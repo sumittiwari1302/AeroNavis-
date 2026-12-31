@@ -27,10 +27,12 @@ internal fun ActiveDrive(journey: StateFlow<Journey>) {
         val rate = if (health != null && now - health.lastNs in 0..300_000_000L && health.pairHz > 0)
             "IMU ${health.pairHz} Hz · gaps ${health.gaps} · dropped ${health.drops}" else "IMU unavailable"
         val quality = trips.activeTrip(live.tripId)?.qualityState()
-        androidx.compose.material3.Text("Satellite only · ${quality ?: "Waiting"} · $rate")
+        val fused = trips.activeTrip(live.tripId)?.fused() == true
+        val mode = if (fused) "Mounted IMU + satellite" else "Satellite only"
+        androidx.compose.material3.Text("$mode · ${quality ?: "Waiting"} · $rate")
         val check = when (motion?.parkedCheck) {
             ParkedCheck.COLLECTING -> "Checking gyro · remain parked"
-            ParkedCheck.READY -> "Gyro bias estimated for diagnostics only"
+            ParkedCheck.READY -> if (fused) null else "Waiting for verified forward motion"
             ParkedCheck.REJECTED -> "Gyro check unavailable · no correction applied"
             else -> null
         }

@@ -28,6 +28,13 @@ public final class PackVerifier {
         FILES.put("license_credits", "ATTRIBUTION.txt");
     }
 
+    private static final Map<String, String> INDIA_FILES = new LinkedHashMap<>();
+    static {
+        INDIA_FILES.put("graph", "graph.json");
+        INDIA_FILES.put("tiles", "tiles.mbtiles");
+        INDIA_FILES.put("license_credits", "ATTRIBUTION.txt");
+    }
+
     // Current Android versionName. Compare numeric components, not strings.
     private static boolean supports(String minimum) {
         if (!minimum.matches("[0-9]+\\.[0-9]+\\.[0-9]+")) return false;
@@ -41,9 +48,10 @@ public final class PackVerifier {
     }
 
     static long extract(Path archive, Path output, Request req, SignatureVerifier verifier,
-                        BooleanSupplier cancelled) throws Failure, IOException {
+                        BooleanSupplier cancelled, boolean india) throws Failure, IOException {
+        Map<String, String> files = india ? INDIA_FILES : FILES;
         try (ZipFile zip = new ZipFile(archive.toFile())) {
-            Set<String> expected = new HashSet<>(FILES.values());
+            Set<String> expected = new HashSet<>(files.values());
             expected.add("manifest.json");
             expected.add("manifest.sig");
             Enumeration<? extends ZipEntry> entries = zip.entries();
@@ -55,11 +63,11 @@ public final class PackVerifier {
 
             byte[] raw = smallFile(zip, "manifest.json", 256 * 1024);
             byte[] sig = smallFile(zip, "manifest.sig", 8192);
-            JsonObject manifest = authenticate(raw, sig, req, verifier);
-            for (String key : FILES.keySet()) {
+            JsonObject manifest = authenticate(raw, sig, req, verifier, files, india ? "india-car-graph-v1" : "synthetic-car-graph-v1");
+            for (String key : files.keySet()) {
                 check(cancelled);
                 JsonObject asset = manifest.getAsJsonObject("assets").getAsJsonObject(key);
-                String path = FILES.get(key);
+                String path = files.get(key);
                 long size = number(asset, "bytes");
                 Path target = output.resolve(path);
                 Files.createDirectories(target.getParent());
@@ -80,7 +88,8 @@ public final class PackVerifier {
     }
 
     private static JsonObject authenticate(byte[] raw, byte[] sig, Request req,
-                                            SignatureVerifier verifier) throws Failure, IOException {
+                                            SignatureVerifier verifier, Map<String, String> files,
+                                            String format) throws Failure, IOException {
         try {
             JsonReader reader = new JsonReader(new StringReader(new String(raw, StandardCharsets.UTF_8)));
             reader.setStrictness(Strictness.STRICT);
@@ -90,7 +99,7 @@ public final class PackVerifier {
             if (!verifier.verify(text(manifest, "signing_key_id"), raw,
                     new String(sig, StandardCharsets.UTF_8).trim())) throw new Failure(Code.SIGNATURE);
             if (!"1.0.0".equals(text(manifest, "schema_version"))
-                    || !"synthetic-car-graph-v1".equals(text(manifest, "graph_format"))
+                    || !format.equals(text(manifest, "graph_format"))
                     || !req.region().equals(text(manifest, "region_id"))
                     || !req.version().equals(text(manifest, "version"))
                     || !supports(text(manifest, "minimum_app_version")))
@@ -100,8 +109,8 @@ public final class PackVerifier {
             long remaining = number(manifest, "expanded_size_bytes");
             if (remaining > req.expansionLimit()) throw new Failure(Code.SIZE);
             JsonObject assets = manifest.getAsJsonObject("assets");
-            if (assets == null || !assets.keySet().equals(FILES.keySet())) throw new Failure(Code.ARCHIVE);
-            for (Map.Entry<String, String> file : FILES.entrySet()) {
+            if (assets == null || !assets.keySet().equals(files.keySet())) throw new Failure(Code.ARCHIVE);
+            for (Map.Entry<String, String> file : files.entrySet()) {
                 JsonObject asset = assets.get(file.getKey()).getAsJsonObject();
                 String path = file.getValue();
                 if (!path.equals(text(asset, "path"))) throw new Failure(Code.ARCHIVE);
@@ -120,12 +129,25 @@ public final class PackVerifier {
     /** Recheck the same signed inventory after extraction and on offline reopen. */
     public static byte[] verifyDirectory(Path directory, Request req, SignatureVerifier verifier)
             throws Failure, IOException {
+        return verifyDirectory(directory, req, verifier, FILES, "synthetic-car-graph-v1");
+    }
+
+    /** The caller selects the profile. Never select a trust policy from the archive. */
+    public static void verifyIndiaDirectory(Path directory, Request req, SignatureVerifier verifier,
+                                            long sequence) throws Failure, IOException {
+        byte[] raw = verifyDirectory(directory, req, verifier, INDIA_FILES, "india-car-graph-v1");
+        JsonObject manifest = JsonParser.parseString(new String(raw, StandardCharsets.UTF_8)).getAsJsonObject();
+        if (number(manifest, "release_sequence") != sequence) throw new Failure(Code.RELEASE);
+    }
+
+    private static byte[] verifyDirectory(Path directory, Request req, SignatureVerifier verifier,
+                                          Map<String, String> files, String format) throws Failure, IOException {
         if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new Failure(Code.ARCHIVE);
-        Set<String> expected = new HashSet<>(FILES.values());
+        Set<String> expected = new HashSet<>(files.values());
         expected.add("manifest.json");
         expected.add("manifest.sig");
         Set<String> folders = new HashSet<>();
-        for (String name : FILES.values()) {
+        for (String name : files.values()) {
             if (name.contains("/")) folders.add(name.substring(0, name.indexOf('/')));
         }
         try (var paths = Files.walk(directory, 2)) {
@@ -146,11 +168,11 @@ public final class PackVerifier {
         Path signature = directory.resolve("manifest.sig");
         if (Files.size(json) > 256 * 1024 || Files.size(signature) > 8192) throw new Failure(Code.SIZE);
         byte[] raw = Files.readAllBytes(json);
-        JsonObject manifest = authenticate(raw, Files.readAllBytes(signature), req, verifier);
+        JsonObject manifest = authenticate(raw, Files.readAllBytes(signature), req, verifier, files, format);
         byte[] buffer = new byte[65536];
-        for (String key : FILES.keySet()) {
+        for (String key : files.keySet()) {
             JsonObject asset = manifest.getAsJsonObject("assets").getAsJsonObject(key);
-            Path path = directory.resolve(FILES.get(key));
+            Path path = directory.resolve(files.get(key));
             if (Files.size(path) != number(asset, "bytes")) throw new Failure(Code.SIZE);
             MessageDigest digest = ArchiveSource.sha256();
             try (InputStream in = Files.newInputStream(path)) {

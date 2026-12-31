@@ -21,6 +21,17 @@ def _good_trips() -> list[TripPairedMetrics]:
 
 
 class PromotionGateTests(unittest.TestCase):
+    def test_invalid_policy_and_unrepresentable_inputs_fail_closed(self):
+        for seed in (-1, True, None):
+            result = evaluate_promotion_gate("m", "d", "c", _good_trips(), 5, True, seed=seed)
+            self.assertIn("INVALID_POLICY", result.reasons)
+        trips = _good_trips()
+        result = evaluate_promotion_gate("m", "d", "c", trips, 10**500, True)
+        self.assertIsNone(result.p95_cpu_latency_ms)
+        self.assertEqual(result.decision, PromotionDecision.OMIT_BASELINE_ONLY)
+        trips[0] = replace(trips[0], baseline_p95_m=10**500)
+        self.assertIn("INVALID_METRICS", evaluate_promotion_gate("m", "d", "c", trips, 5, True).reasons)
+
     def test_lower_error_but_worse_bound_coverage_fails(self) -> None:
         trips = [
             TripPairedMetrics(f"trip-{i}", 12.0, 7.0, 0.96, 0.91, 0.98, 0.98, 0)

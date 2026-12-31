@@ -1,6 +1,6 @@
 # AeroNavis roadmap and implementation matrix
 
-## Remediation update · 29 December 2026 · local changes only
+## Remediation update · 30 December 2026 · local changes only
 
 This local overlay supersedes corresponding rows below. The baseline GitHub matrix is historical. Current issue follow-ups are indexed by defect in the [register](AERONAVIS_BUG_AND_DEFECT_REGISTER.md). The strength of the test applies only to the scope shown. No core requirement has cleared its full product acceptance criteria.
 
@@ -9,8 +9,8 @@ This local overlay supersedes corresponding rows below. The baseline GitHub matr
 | FR-001 | INTEGRATION TESTED · capture registrations and paired cadence on API 30 emulator | Real capability inventory, rate distribution, hardware clock quality and dropout |
 | FR-002 | INTEGRATION TESTED · precision grant, foreground start, recreation, notification stop | Device permission revocation, restart and battery restrictions |
 | FR-003 | UNIT TESTED · alignment components, diagnostic propagation only | Explicit parked calibration, yaw, handling and invalidation on a measured mount |
-| FR-004 | INTEGRATION TESTED · offline sample import, update and corrupt-index fallback | Approved publisher, real data, release provisioning and rollback |
-| FR-005 | INTEGRATION TESTED · search, preview, service, directed routing and host rerouting | Geographic guidance, true junction maneuvers, unambiguous mid-edge and repeated-node progress |
+| FR-004 | INTEGRATION TESTED · signed sample import, full tile envelope scan, update and corrupt-index fallback | Approved publisher, real data, release provisioning and rollback |
+| FR-005 | INTEGRATION TESTED · search, preview, service, directed mid-edge starts and host rerouting | Geographic guidance, true junction maneuvers, real-road matching and repeated-node progress |
 | FR-006 | INTEGRATION TESTED · pause and three-fix recovery on mock provider | Physical multipath, delayed callbacks, reacquisition timing |
 | FR-007 | UNIT TESTED · coupled GNSS correction, origin rotation, covariance, nominal propagation | Mounted fusion as authoritative source, drift and containment calibration |
 | FR-008 | BLOCKED · deterministic head experiment and synthetic export ran | Qualifying cohort, frozen training-to-export path, passing INT8 and on-device inference |
