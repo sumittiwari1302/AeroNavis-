@@ -5,6 +5,9 @@ import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.app.NotificationManager
 import android.os.Build
+import android.content.Intent
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assume.assumeTrue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -32,6 +35,34 @@ class TripServiceDeviceTest {
 
     private fun tap(label: Int) {
         ui.onNodeWithText(ui.activity.getString(label)).performScrollTo().performClick()
+    }
+
+    /** Opt-in stationary callback check. No coordinates are recorded. */
+    @Test fun foregroundServiceReceivesLiveGps() {
+        assumeTrue(BuildConfig.LAB_CATALOG.isNotEmpty() &&
+            InstrumentationRegistry.getArguments().getString("liveGps") == "true")
+        val id = ui.runOnIdle {
+            assertEquals(Access.READY, ui.activity.locationAccess())
+            trips.preview()
+            requireNotNull(trips.start(Access.READY, true))
+        }
+        try {
+            ui.runOnIdle {
+                ui.activity.startForegroundService(Intent(ui.activity, TripService::class.java).apply {
+                    action = TripService.START
+                    putExtra(TripService.EXTRA_ID, id)
+                })
+            }
+            ui.waitUntil(5000) { trips.state.value.phase != Phase.STARTING }
+            ui.waitUntil(120_000) {
+                val state = trips.state.value
+                assertEquals(Phase.ACTIVE, state.phase)
+                assertEquals(id, state.id)
+                state.receivedFix
+            }
+        } finally {
+            ui.runOnIdle { trips.stop(id) }
+        }
     }
 
     @Test fun historyIsReachableFromBrowse() {

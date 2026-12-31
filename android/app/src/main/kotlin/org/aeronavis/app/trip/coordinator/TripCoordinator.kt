@@ -16,6 +16,36 @@ import com.aeronavis.core.voice.VoiceNavigationCoordinator
 import com.aeronavis.core.voice.TranslationResult
 import kotlin.math.cos
 
+internal class TripMap(
+    val viewport: org.aeronavis.regions.MapLibreRegionViewport,
+    val places: Map<String, org.aeronavis.regions.Junction>,
+    val digest: String,
+    val junctions: Set<String>
+)
+
+/** A curve may have many graph vertices. Keep the original edges for progress and restrictions. */
+internal data class RoadCue(val startIndex: Int, val remainingM: Double)
+
+internal fun roadCues(steps: List<Maneuver>, junctions: Set<String>): List<RoadCue> {
+    val result = ArrayList<RoadCue>(steps.size)
+    var first = 0
+    while (first < steps.size) {
+        var end = first + 1
+        var total = steps[first].distanceM
+        while (end < steps.size && steps[end].fromNode !in junctions &&
+            steps[end].toNode != steps[end - 1].fromNode &&
+            steps[end].instruction == steps[first].instruction) {
+            total += steps[end++].distanceM
+        }
+        for (i in first until end) {
+            result.add(RoadCue(first, total))
+            total -= steps[i].distanceM
+        }
+        first = end
+    }
+    return result
+}
+
 internal data class PackId(val region: String, val version: String, val digest: String)
 internal enum class Stage { ACQUIRING, ROUTING, GUIDING, PAUSED, REROUTING, ARRIVED, STOPPED }
 internal enum class Pause { ARRIVAL_CHECK, WEAK, POSITION, AMBIGUOUS, OFF_ROUTE, NO_ROUTE, REGION }
@@ -32,6 +62,7 @@ internal data class Journey(
     val diagram: LocalDiagram,
     val lastFix: ReliableFix? = null,
     val stepIndex: Int = 0,
+    val announcementIndex: Int = 0,
     val nextDistanceM: Double? = null
 ) {
     val lastReliableNs get() = lastFix?.atNs
@@ -88,6 +119,7 @@ internal data class LivePlan(
     val healthy: () -> Boolean,
     val translation: TripTranslation? = null,
     val parkedAtNs: Long? = null,
+    val mapRegion: TripMap? = null,
     val release: suspend () -> Unit
 )
 
@@ -100,6 +132,7 @@ internal class TripCoordinator(
     private val authorized: () -> Boolean,
     private val worker: CoroutineDispatcher = Dispatchers.Default
 ) {
+    val mapRegion get() = plan.mapRegion
     private val workers = SupervisorJob()
     private val scope = CoroutineScope(workers + control)
     private val mutable = MutableStateFlow(Journey(id, plan.pack, diagram = plan.diagram))
@@ -125,6 +158,7 @@ internal class TripCoordinator(
     private var road: Origin? = null
     private var projection = 0.0
     private var skippedDistance = 0.0
+    private var activeCues = emptyList<RoadCue>()
     private var consecutive = 0
     private var failedOrigin: Origin? = null
     private var progress = 0
@@ -297,7 +331,9 @@ internal class TripCoordinator(
         along = fraction
         progress = index
         // Do not announce a turn at an entry junction already behind the vehicle.
-        val instruction = if (index == 0 && skippedDistance > 0.0) "Continue on the current road"
+        val roadCue = activeCues.getOrNull(index)
+        val announcementIndex = roadCue?.startIndex ?: index
+        val instruction = if (announcementIndex == 0 && skippedDistance > 0.0) "Continue on the current road"
             else route.maneuvers.getOrNull(index)?.instruction
         if (matchedWithImu && !fused()) return pause(Pause.POSITION)
         val satellite = estimator.uiPoseFlow.value.mode == EstimatorMode.SATELLITE_ONLY
@@ -315,7 +351,10 @@ internal class TripCoordinator(
         mutable.value = current.copy(
             translation = current.translation.takeIf { next != null && next == cue },
             stepIndex = index,
-            nextDistanceM = route.maneuvers.getOrNull(index)?.distanceM?.times(1.0 - along),
+            announcementIndex = announcementIndex,
+            nextDistanceM = route.maneuvers.getOrNull(index)?.let {
+                ((roadCue?.remainingM ?: it.distanceM) - it.distanceM * along).coerceAtLeast(0.0)
+            },
             stage = when {
                 arrived -> Stage.ARRIVED
                 decision.mode == GuidanceMode.ACTIVE -> Stage.GUIDING
@@ -393,6 +432,7 @@ internal class TripCoordinator(
             failedOrigin = road
             return pause(Pause.NO_ROUTE)
         }
+        activeCues = plan.mapRegion?.let { roadCues(route.maneuvers, it.junctions) }.orEmpty()
         skippedDistance = (route.maneuvers.firstOrNull()?.distanceM ?: 0.0) * projection
         guide(route, 0, fraction = projection)
     }

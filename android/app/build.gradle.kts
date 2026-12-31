@@ -1,7 +1,18 @@
+import java.util.zip.ZipFile
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val offlineGlyphs = tasks.register<Sync>("offlineGlyphs") {
+    from("../core/maps/renderer/src/main/assets/pilot-v1") {
+        include("fonts/Pilot/*.pbf", "NotoSans*-OFL.txt")
+    }
+    into(layout.buildDirectory.dir("generated/offlineGlyphs"))
+}
+tasks.named("preBuild") { dependsOn(offlineGlyphs) }
 
 android {
     namespace = "org.aeronavis.app"
@@ -16,6 +27,7 @@ android {
         val publisher = providers.gradleProperty("indiaPublisherSpki").orNull.orEmpty()
         require(publisher.matches(Regex("[A-Za-z0-9+/]*={0,2}"))) { "Expected base64 publisher SPKI" }
         buildConfigField("String", "INDIA_PUBLISHER_SPKI", "\"$publisher\"")
+        buildConfigField("String", "LAB_CATALOG", "\"\"")
         versionCode = 1
         versionName = "0.1.0"
     }
@@ -25,6 +37,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     sourceSets.getByName("main") {
+        assets.directories.add("build/generated/offlineGlyphs")
         kotlin.directories.add("../feature/driving/src/ui/kotlin")
         kotlin.directories.add("../feature/summary/src/main/kotlin")
         resources.directories.add("../feature/summary/src/main/resources")
@@ -34,7 +47,27 @@ android {
         kotlin.directories.add("../feature/preview/src/ui/kotlin")
         assets.directories.add("../feature/region-manager/demo")
     }
+    providers.gradleProperty("osmLabDirectory").orNull?.let { path ->
+        val labTestPack = tasks.register<Sync>("labTestPack") {
+            from(path) { include("in-del-pragati-lab/*/pack.zip") }
+            into(layout.buildDirectory.dir("generated/labTestPack"))
+        }
+        sourceSets.getByName("androidTest").assets.directories.add("build/generated/labTestPack")
+        tasks.named("preBuild") { dependsOn(labTestPack) }
+    }
     buildTypes.named("debug") {
+        providers.gradleProperty("osmLabDirectory").orNull?.let { path ->
+            val lab = file(path)
+            val key = lab.resolve("publisher.spki").readText().trim()
+            require(key.matches(Regex("[A-Za-z0-9+/]+={0,2}")))
+            val catalog = ZipFile(lab.resolve("catalog.zip")).use { zip ->
+                val bytes = zip.getInputStream(zip.getEntry("all_india_regions.json")).use { it.readNBytes(16385) }
+                require(bytes.size <= 16384)
+                Base64.getEncoder().encodeToString(bytes)
+            }
+            buildConfigField("String", "INDIA_PUBLISHER_SPKI", "\"$key\"")
+            buildConfigField("String", "LAB_CATALOG", "\"$catalog\"")
+        }
         val origin = providers.gradleProperty("voiceProxyOrigin").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?"))) {
             "voiceProxyOrigin must be a bare HTTPS origin without credentials"
@@ -48,6 +81,8 @@ android {
 }
 
 dependencies {
+    implementation("org.maplibre.gl:android-sdk:11.13.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation(project(":core:storage:history"))
     implementation("androidx.sqlite:sqlite-bundled:2.5.2")
     implementation(project(":core:voice"))

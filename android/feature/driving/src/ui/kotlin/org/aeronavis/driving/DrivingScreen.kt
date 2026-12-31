@@ -32,7 +32,8 @@ private val green = Color(0xFF166534)
 private val white = Color.White
 
 @Composable
-fun DrivingScreen(view: DrivingView, stop: () -> Unit) {
+fun DrivingScreen(view: DrivingView, mapContent: (@Composable (Modifier) -> Unit)? = null, stop: () -> Unit) {
+    val map: @Composable (Modifier) -> Unit = mapContent ?: { Diagram(view, it) }
     BoxWithConstraints(Modifier.fillMaxSize().background(white).safeDrawingPadding()) {
         if (maxWidth > maxHeight) {
             Row {
@@ -40,12 +41,12 @@ fun DrivingScreen(view: DrivingView, stop: () -> Unit) {
                     Directions(view, Modifier.weight(1f))
                     Status(view, stop)
                 }
-                Diagram(view, Modifier.weight(1.12f).fillMaxHeight())
+                map(Modifier.weight(1.12f).fillMaxHeight())
             }
         } else {
             Column {
                 Directions(view, Modifier.heightIn(max = this@BoxWithConstraints.maxHeight * 0.34f))
-                Diagram(view, Modifier.weight(1f))
+                map(Modifier.weight(1f))
                 Status(view, stop)
             }
         }
@@ -114,7 +115,7 @@ private fun Status(view: DrivingView, stop: () -> Unit) {
 }
 
 @Composable
-private fun Diagram(view: DrivingView, modifier: Modifier) {
+fun Diagram(view: DrivingView, modifier: Modifier) {
     Column(modifier) {
         val description = when (view.marker) {
             Marker.LAST -> "Last reliable position"

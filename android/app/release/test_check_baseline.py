@@ -4,6 +4,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from android.app.release.check_baseline import (
+    NOTICES,
     PACKAGE,
     PERMISSIONS,
     verify_apk,
@@ -60,3 +61,19 @@ class ReleaseChecks(unittest.TestCase):
                 apk.writestr("res/raw/disguised.bin", b"0000TFL3")
             with self.assertRaisesRegex(ValueError, "LiteRT"):
                 verify_apk(path)
+
+    def test_release_requires_verified_fonts_and_licenses(self):
+        assets = Path(__file__).resolve().parents[2] / "core/maps/renderer/src/main/assets/pilot-v1"
+        with TemporaryDirectory() as root:
+            path = Path(root) / "test.apk"
+            for bad in ("fonts/Pilot/0-255.pbf", "NotoSans-OFL.txt"):
+                with ZipFile(path, "w") as apk:
+                    apk.writestr("AndroidManifest.xml", b"fixture")
+                    apk.writestr("classes.dex", b"fixture")
+                    for notice in ("privacy.txt", "terms.txt", "attribution.txt"):
+                        apk.write(NOTICES / notice, "notices/" + notice)
+                    for entry in ("fonts/Pilot/0-255.pbf", "fonts/Pilot/2304-2559.pbf",
+                                  "NotoSans-OFL.txt", "NotoSansDevanagari-OFL.txt"):
+                        apk.writestr("assets/" + entry, b"changed" if entry == bad else (assets / entry).read_bytes())
+                with self.assertRaisesRegex(ValueError, "font or license"):
+                    verify_apk(path, release=True)

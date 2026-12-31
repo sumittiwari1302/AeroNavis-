@@ -1,5 +1,39 @@
 # Test and accuracy validation
 
+## Phase 2 Android device follow-up
+
+On a V2153 running Android 14 (API 34), the Delhi debug build and its instrumentation APK installed successfully. HistoryDeviceTest, historyIsReachableFromBrowse, recreateThenStopUsingPublishedNotification and signedDelhiRoadsAndRouteAreRendered each passed twice. The first renderer run used airplane mode with Wi-Fi off. The repeat renderer run had no confirmed offline status. The renderer test queried visible road, route and destination features through MapLibre.
+
+The Android document picker imported the signed Delhi ZIP (SHA-256 `de2b9b46fa51b9cf9e2300634cdaddff31960c99bf33795a9b677404ff17787e`). After restarting the app, Check local pack reopened it without reimport. On both previews, Purana Quila Road (28.617189, 77.240123) to Sher Shah Road (28.6092706, 77.2397821) returned 2,430 m and about five minutes. The restart run confirmed airplane mode on and Wi-Fi off at both ends. These are manually selected public map points. The estimate was not measured in traffic. This endpoint pair differs from the JVM check below.
+
+On the same offline phone, `offlineJourneyTracksReroutesAndArrives` passed in 14.204 s. The controller received controlled positions on the signed Delhi graph. MapLibre followed the start, junction and detour with a visible position marker. The first wrong-turn observation suppressed the instruction. Two more produced a new route through the junction. Arrival stayed pending until three destination observations. This exercises the app controller, local router and driving UI independently of Android location acquisition.
+
+A combined run passed all five selected device tests in 19.595 s including the two map tests, history database, history entry and notification stop after recreation. The first separate GPS check timed out after 60 s. The retry checks service readiness separately, requires the same active trip throughout and waits up to 120 s for a GPS callback. Android reported the GPS provider started and registered for AeroNavis. Both 120 s retries timed out with the same trip active. Across the last retry, Android aggregate satellite status messages increased from 58,816 to 62,209. The used-in-fix count stayed at 10,063 and location reports stayed at 635. The provider stopped after cleanup. No coordinates were logged. No fresh system fix was observed during these attempts.
+
+Two subsequent stationary runs of `TripServiceDeviceTest#foregroundServiceReceivesLiveGps` passed on the V2153. The first took 6.133 s with airplane mode off at the post-check. The second took 7.599 s with airplane mode on and Wi-Fi off before and after instrumentation. Airplane mode was restored to off. These durations include test setup and cleanup. They do not measure time to first fix. The foreground service received a GPS callback for the active trip without requiring network access. The device had recently received a fix, so this check does not establish offline cold-start behavior.
+
+Live GPS matching on Delhi streets, voice timing and physical accuracy remain unverified. The emulator-only mock GPS test was excluded.
+
+## Phase 2 offline Delhi lab · 31 December 2026
+
+The [pack builder and device instructions](../../tools/pack-builder/README.md#extended-delhi-build-and-android-check) identify the bounded snapshot, build profile and endpoint pair. Source data © OpenStreetMap contributors, ODbL 1.0. Local testing used a fresh ephemeral key. No production authority or distribution approval was supplied.
+
+| Verification | Evidence |
+| --- | --- |
+| Offline pipeline | With macOS network denial applied to the JVM, the app reader verified the ZIP, installed and reopened it, searched the listing index, read a zoom 16 road tile by XYZ coordinates, and routed from Purana Quila Road to Justice Sunanda Bhandare Marg / Sher Shah Road. 41 edges summed to 1,179.615 m. The three-minute estimate uses class assumptions. Neither value was compared with a measured trip. |
+| Map data | 876 vertices, 932 segments, 37 road-linked listings and 33 PBF tiles. Zoom 16 decoded 371 building features and 99 place features across tile boundaries. Counts include clipped geometry. There were no turn restrictions supplied in this extract. Controlled fixtures tested prohibitions, mandatory turns, invalid via ways, one-way reversal and access exclusions. |
+| Android | Debug, instrumentation and unsigned release APKs assembled. Debug signing verified. APK checks passed. DEX inspection found the lab key and catalog only in debug. The standalone ZIP matched the instrumentation asset byte for byte. No ZIP was embedded in either user APK. |
+| Regression | 335 host executions (246 distinct class and method pairs), zero skips or failures, six additional desktop checks, eight lint XML reports without findings. The network-denied suite reran 28 overlapping tests. Gradle reused unchanged outputs. Desktop SQLite, Skiko and APK signing emitted JVM native access warnings. |
+| Python | Ruff, 179 pytest tests with 57 subtests and six isolated compiler tests passed. The release checker now verifies both glyph ranges and license files against the inventory. Missing notice and altered font regressions passed. |
+| Remaining | At the time of the initial build no device was attached. See the Android device follow-up above for subsequent results. Gestures, GPS preview, actual driving, turn timing and battery remain unverified. Existing controlled reroute and arrival tests passed. No real-world accuracy or release approval follows from this run. |
+
+The host build used the Android tasks in the previous section below with the following additional options. The network-denial task is macOS-only.
+
+```sh
+-PosmLabDirectory="$LAB/output" -PosmStart=9006449827 -PosmEnd=6345186416 \
+  :trip-coordinator-tests:verifyOsmLab :trip-coordinator-tests:offlineTest
+```
+
 ## 30 December 2026 · Quality recheck on 4c31c7a plus local edits · HOLD
 
 The macOS SDK 36 build assembled debug, instrumentation and unsigned release APKs. Across Android module host results, 334 executions passed (245 distinct class and method pairs, zero errors, failures or skips). Six additional desktop UI and privacy tests passed. Eight lint XML reports contained no issues. Both baseline APK policy checks passed. Gradle reused unchanged task outputs. The bundled desktop SQLite and Skiko libraries emitted native access warnings. The initial duplicate JVM facade from sharing the speech code was resolved before this run.

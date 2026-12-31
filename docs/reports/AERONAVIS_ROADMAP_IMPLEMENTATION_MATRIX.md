@@ -1,5 +1,9 @@
 # AeroNavis roadmap and implementation matrix
 
+## Phase 2 · 31 December 2026 · bounded offline region
+
+FR-004 and FR-005 now have a [bounded OSM offline lab](AERONAVIS_TEST_AND_ACCURACY_VALIDATION.md#phase-2-offline-delhi-lab--31-december-2026). The host reader verified a signed Delhi snapshot and multi-edge route. The Android preview and active trip now use MapLibre with local tiles. On a V2153, device rendering and offline route preview after restart passed. Controlled device replay also passed camera tracking, wrong-turn rerouting and confirmed arrival. After three timeouts, two stationary GPS checks passed, including one with airplane mode on and Wi-Fi off. This completes the bounded lab checks. Real-road rerouting, complete address coverage, legal road access, reliable turn prompts and release distribution remain open.
+
 ## Remediation update · 30 December 2026 · local changes only
 
 This local overlay supersedes corresponding rows below. The baseline GitHub matrix is historical. Current issue follow-ups are indexed by defect in the [register](AERONAVIS_BUG_AND_DEFECT_REGISTER.md). The strength of the test applies only to the scope shown. No core requirement has cleared its full product acceptance criteria.

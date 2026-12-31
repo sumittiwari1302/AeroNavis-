@@ -1,6 +1,7 @@
 """Enforce the offline baseline on APKs. This does not authorize publication."""
 
 import argparse
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -67,13 +68,23 @@ def verify_apk(path: Path, *, release: bool = False) -> None:
         names = apk.namelist()
         if "AndroidManifest.xml" not in names or "classes.dex" not in names or len(names) != len(set(names)):
             raise ValueError("Expected an Android application APK without duplicate entries")
+        reviewed = {}
+        if release:
+            inventory = Path(__file__).resolve().parents[2] / "core/maps/renderer/src/main/assets/pilot-v1/inventory.sha256"
+            for row in inventory.read_text().splitlines():
+                digest, asset = row.split("  ", 1)
+                if asset in {"fonts/Pilot/0-255.pbf", "fonts/Pilot/2304-2559.pbf",
+                              "NotoSans-OFL.txt", "NotoSansDevanagari-OFL.txt"}:
+                    reviewed["assets/" + asset] = digest
+            if len(reviewed) != 4:
+                raise ValueError("Incomplete offline font inventory")
         for item in apk.infolist():
             name = item.filename.lower()
             if item.is_dir():
                 continue
             if name.endswith((".tflite", ".onnx", ".pt", ".pth")):
                 raise ValueError(f"Unapproved model: {name}")
-            if release and name.startswith("assets/") and name not in {
+            if release and name.startswith("assets/") and item.filename not in reviewed and name not in {
                 "assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"
             }:
                 raise ValueError(f"Unreviewed release asset: {name}")
@@ -86,6 +97,9 @@ def verify_apk(path: Path, *, release: bool = False) -> None:
                 entry = "notices/" + notice
                 if entry not in names or apk.read(entry) != (NOTICES / notice).read_bytes():
                     raise ValueError(f"Missing or stale offline notice: {notice}")
+            for name, digest in reviewed.items():
+                if name not in names or hashlib.sha256(apk.read(name)).hexdigest() != digest:
+                    raise ValueError(f"Missing or modified offline font or license: {name}")
     if release:
         aapt = Path(os.environ["ANDROID_HOME"]) / "build-tools/36.0.0/aapt2"
         verify_manifest(subprocess.check_output(

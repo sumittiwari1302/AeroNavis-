@@ -31,3 +31,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
       - run: python -m pytest -q -ra
+      - name: Check offline OSM graph and vector tile compiler
+        run: |
+          python -m venv "$RUNNER_TEMP/osm"
+          "$RUNNER_TEMP/osm/bin/python" -m pip install -r tools/pack-builder/requirements-osm.txt
+          "$RUNNER_TEMP/osm/bin/python" tools/pack-builder/osm_checks.py -v

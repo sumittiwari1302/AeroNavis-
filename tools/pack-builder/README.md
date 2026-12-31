@@ -65,3 +65,61 @@ Each synthetic pilot pack bundles all 9 required assets from the same dated sour
 ```bash
 python3 -m unittest discover -s tools/pack-builder -v
 ```
+
+## Phase 2 Delhi offline road experiment
+
+Use Python 3.12 in an isolated environment to keep the tile encoder dependencies separate from TensorFlow. Supply a local OSM 0.6 XML snapshot of the [Delhi pilot bounding box](https://api.openstreetmap.org/api/0.6/map?bbox=77.234,28.610,77.244,28.618) and its actual acquisition date. This is a single small development extract. Keep the raw file, generated database and archive outside Git. Review the [rights register](../../docs/coverage/RIGHTS.md) before any distribution.
+
+Run from the repository root with an absolute path in `OSM_XML` and an ISO date in `SNAPSHOT_DATE`.
+
+```sh
+LAB=$(mktemp -d)
+python3.12 -m venv "$LAB/env"
+"$LAB/env/bin/python" -m pip install -r tools/pack-builder/requirements-osm.txt
+"$LAB/env/bin/python" tools/pack-builder/osm_checks.py -v
+"$LAB/env/bin/python" tools/pack-builder/osm_region.py "$OSM_XML" "$LAB/output" --snapshot-date "$SNAPSHOT_DATE"
+(cd android && ./gradlew --offline :trip-coordinator-tests:verifyOsmLab :trip-coordinator-tests:test \
+  -PosmLabDirectory="$LAB/output" -PosmStart=9006449827 -PosmEnd=6345186416)
+```
+
+The endpoints refer to the December snapshot. For a changed snapshot choose retained node IDs from graph.json or omit both properties for the first-edge check. Gradle offline mode needs cached dependencies. Each build generates an ephemeral RSA key and a corresponding test catalog. Use only a locally generated output directory you control. Never trust a publisher key supplied alongside an external archive. The task shares the host import, reopen and routing code with the publication check. It cannot authorize a release.
+
+### Evidence from 31 December 2026
+
+The input XML SHA-256 was `3b77821e30a0e3a1eb0d948b6ef96f047d55b3821e61427a86639c2a2f224323`. The result contained 272 vertices, 285 segments (258 one-way) and eight locally generated MBTiles vector tiles at zooms 14 through 16. The JVM reader rejected the previous build's key. With the matching key and macOS sandbox network access denied, the reader imported the signed pack, reopened it and returned a 41-edge route from Purana Quila Road to Justice Sunanda Bhandare Marg / Sher Shah Road. Its graph distance was 1,179.615 m. No independent ground truth was measured.
+
+The roads layer omits service roads, unsupported access profiles and segments crossing the extract boundary. It preserves intermediate vertices. Labels can repeat. The snapshot supplied no turn restriction relations. Controlled tests cover simple via-node prohibitions and mandatory turns. Unsupported or ambiguous relevant restrictions stop compilation. This profile lacks full legal access interpretation, junction maneuvers, address indexing, buildings and device rendering evidence. Keep it out of vehicle guidance and the production catalog.
+
+### Extended Delhi build and Android check
+
+The same command accepts the [extended Delhi bounding box](https://api.openstreetmap.org/api/0.6/map?bbox=77.230,28.608,77.250,28.624). Keep the snapshot and generated files outside Git. The 31 December extended test used XML SHA-256 `5a23894adc5b0f0923944b60b285815090f9a0d6be375bc8a361fe761fd3e440`. Reuse that snapshot for the endpoint test. A later OSM export can contain different nodes and geometry.
+
+Build from the repository root after generating the pack above.
+
+```sh
+(cd android && ./gradlew -PosmLabDirectory="$LAB/output" :app:assembleDebug :app:assembleDebugAndroidTest)
+```
+
+The debug APK pins only the lab public key and catalog. The ZIP is a separate import. The instrumentation APK includes its own copy of the ZIP for isolated testing. Release keeps the existing production trust configuration. Never supply a lab key to the release publisher property.
+
+On a disposable Android test device with the debug app installed, copy the ZIP from `$LAB/output/in-del-pragati-lab/<version>/pack.zip` into Downloads. Switch to airplane mode, choose **Import signed pack** and select that ZIP. Use **Check local pack** to reopen after restarting. Tap the map to select a start and a destination, or search for a road, an indexed address or a landmark. Review the displayed road point before accepting the preview. For the extended snapshot try **Purana Quila Road** and **Sher Shah Road**. Several points can share the same name.
+
+The test below checks the real SDK for rendered roads, route and destination features. It needs a connected disposable device in airplane mode with both matching APKs installed. A green host check cannot establish GPU rendering, touch behavior or GPS reception.
+
+```sh
+adb shell am instrument -w -e class org.aeronavis.app.OfflineMapDeviceTest org.aeronavis.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The same class also drives a controlled wrong turn on the imported graph. It checks the moving camera and position marker, instruction suppression, replacement route and confirmed arrival. Fixes enter at the trip controller, leaving Android location settings untouched. Run this separately from the optional stationary GPS test below. The latter requires precise location permission, enabled GPS and a clear sky. It starts the real trip service for up to 120 seconds and checks receipt of a callback without recording coordinates.
+
+```sh
+adb shell am instrument -w -e liveGps true -e class org.aeronavis.app.TripServiceDeviceTest#foregroundServiceReceivesLiveGps org.aeronavis.app.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+### Coverage and operating limits
+
+- The extended snapshot produced 876 vertices, 932 segments including 729 one-way segments, 37 searchable listings and 33 vector tiles at zooms 14–16. Additional labels can appear without being routable. Only named or addressed objects with a clear road point within 75 m are indexed. The nearest point may lack a legal entrance. No driveway or access edge is inferred.
+- Pin selection rejects points outside the region, candidates more than 35 m away and ties within 2 m. Nearby suggestions use a 500 m radius from the selected start. GPS preview waits up to 15 seconds and requires a fix no older than two seconds with reported accuracy at most 10 m. The trip service independently acquires its own fixes.
+- Estimated travel minutes use 35, 30 and 25 km/h for primary, secondary and tertiary roads, 20 km/h for other supported streets and links, and 10 km/h for living streets. These are uncalibrated planning assumptions. They never feed speed limits, fusion or route legality. An unknown class suppresses the estimate.
+- MapLibre uses local vector layers named `roads`, `buildings` and `places`. The renderer converts XYZ to TMS and reads the verified SQLite database. Its dedicated HTTP interceptor resolves a digest-specific virtual tile address without forwarding requests. Fonts and their licenses are pinned to the renderer inventory. Buildings include closed ways within the extract. Multipolygon buildings, complete addresses and verified junction turn wording remain outside this lab profile.
+- Keep this development pack off public distribution and out of real driving. Use only replay or stationary device checks pending independent qualification.

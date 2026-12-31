@@ -1,0 +1,4 @@
+cryptography==51.0.1
+defusedxml==0.7.1
+mapbox-vector-tile==2.2.0
+shapely==2.2.0

@@ -74,10 +74,10 @@ def india_fixture(root: Path) -> str:
         "region_id": meta["region_id"], "version": meta["version"], "nodes": ["a", "b"],
         "junctions": {
             "a": {"label": "West gate", "lat": 28.61, "lon": 77.24},
-            "b": {"label": "East gate", "lat": 28.61, "lon": 77.24043},
+            "b": {"label": "East gate", "lat": 28.61, "lon": 77.24043, "listings": ["Central Library · 12 Park Road"]},
         },
         "edges": [{"from": "a", "to": "b", "distance_m": 42, "one_way": True,
-                   "car_allowed": True, "instruction": "Continue to East gate"}],
+                   "car_allowed": True, "road_class": "residential", "instruction": "Continue to East gate"}],
     }
     (inputs / "graph.json").write_text(json.dumps(graph))
     db = sqlite3.connect(inputs / "tiles.mbtiles")

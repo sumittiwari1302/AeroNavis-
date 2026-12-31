@@ -22,7 +22,9 @@ data class LoadedIndiaRegion(
     val hasOfflineTiles: Boolean = false,
     val places: Map<String, Junction> = emptyMap(),
     val diagram: LocalDiagram? = null,
-    val digest: String = ""
+    val digest: String = "",
+    val roadClasses: Map<Pair<String, String>, String> = emptyMap(),
+    val junctions: Set<String> = emptySet()
 )
 
 /**
@@ -72,6 +74,16 @@ object IndiaRegionRouterBridge {
         }, roads, pack.graph.attribution, places.mapValues { it.value.label })
         return LoadedIndiaRegion(
             places = places, diagram = diagram, digest = digest,
+            junctions = roads.flatMap { listOf(it, it.second to it.first) }.distinct()
+                .groupingBy { it.first }.eachCount().filterValues { it > 2 }.keys,
+            roadClasses = buildMap {
+                for (edge in pack.graph.edges) {
+                    val kind = edge.roadClass ?: continue
+                    if (!edge.carAllowed) continue
+                    put(edge.from to edge.to, kind)
+                    if (!edge.isOneWay) put(edge.to to edge.from, kind)
+                }
+            },
             viewport = pack.viewport,
             router = router,
             isStarterFixture = pack.isStarterFixture,
@@ -82,6 +94,8 @@ object IndiaRegionRouterBridge {
         )
     }
 }
+
+internal fun LoadedIndiaRegion.tripMap() = TripMap(viewport, places, digest, junctions)
 
 internal fun LocalDiagram.roadCandidates(pose: PublishedPose): List<RoadSegmentCandidate> {
     val diagram = this
@@ -106,6 +120,63 @@ internal fun LocalDiagram.roadCandidates(pose: PublishedPose): List<RoadSegmentC
     }
 }
 
+internal data class PlaceMatch(val id: String, val label: String)
+
+internal fun LoadedIndiaRegion.lookup(text: String, limit: Int = 6): List<PlaceMatch> {
+    val terms = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (terms.isEmpty()) return emptyList()
+    fun matches(label: String) = terms.all { label.contains(it, ignoreCase = true) }
+    val listings = places.asSequence().flatMap { (id, point) ->
+        point.listings.asSequence().filter(::matches).map { PlaceMatch(id, it) }
+    }
+    val streets = places.asSequence().filter { matches(it.value.label) }.map { PlaceMatch(it.key, it.value.label) }
+    return (listings + streets).distinct().take(limit).toList()
+}
+
+/** Never silently select one carriageway when two mapped points are equally close. */
+internal fun LoadedIndiaRegion.pin(lat: Double, lon: Double): PlaceMatch? {
+    val bounds = viewport.bbox
+    if (lat !in bounds.minLat..bounds.maxLat || lon !in bounds.minLon..bounds.maxLon) return null
+    val network = diagram ?: return null
+    val xy = localPosition(EnuOrigin(viewport.centerLat, viewport.centerLon, 0.0), lat, lon)
+    val candidates = network.nearby(GroundPoint(xy[0], xy[1]), 35.0).junctions.map { id ->
+        val p = network.nodes.getValue(id)
+        id to hypot(p.east - xy[0], p.north - xy[1])
+    }.filter { it.second <= 35.0 }.sortedBy { it.second }
+    val nearest = candidates.firstOrNull() ?: return null
+    if (candidates.size > 1 && candidates[1].second - nearest.second < 2.0) return null
+    return PlaceMatch(nearest.first, places.getValue(nearest.first).label)
+}
+
+/** Planning estimate only. No traffic, stops, or speed-limit inference. */
+internal fun LoadedIndiaRegion.estimatedMinutes(route: RouteResult): Int? {
+    if (route.status != RouteStatus.SUCCESS || route.maneuvers.isEmpty()) return null
+    var minutes = 0.0
+    for (step in route.maneuvers) {
+        val kmh = when (roadClasses[step.fromNode to step.toNode]) {
+            "primary" -> 35
+            "secondary" -> 30
+            "tertiary" -> 25
+            "residential", "unclassified", "primary_link", "secondary_link", "tertiary_link" -> 20
+            "living_street" -> 10
+            else -> return null
+        }
+        minutes += step.distanceM * 0.06 / kmh
+    }
+    return kotlin.math.ceil(minutes).toInt()
+}
+
+internal fun LoadedIndiaRegion.nearbyPlaces(id: String): List<PlaceMatch> {
+    val network = diagram ?: return emptyList()
+    val center = network.nodes[id] ?: return emptyList()
+    return network.nearby(center, 500.0).junctions.asSequence().filter { it != id }.map { node ->
+        val p = network.nodes.getValue(node)
+        node to hypot(p.east - center.east, p.north - center.north)
+    }.filter { it.second <= 500.0 }.sortedBy { it.second }.flatMap { (node, _) ->
+        places.getValue(node).listings.asSequence().map { PlaceMatch(node, it) }
+    }.take(5).toList()
+}
+
 internal data class IndiaPreview(val route: RouteResult, val plan: LivePlan)
 
 /** Pin the verified graph in memory. The preview start never supplies a position fix. */
@@ -121,5 +192,5 @@ internal fun LoadedIndiaRegion.preview(start: String, end: String): IndiaPreview
     return IndiaPreview(route, LivePlan(pack, request.requestId, end, origin, network,
         network::roadCandidates, router::accepts, { ticket ->
             Reply(pack, router.submitRequest(ticket.request))
-        }, healthy = { end in network.nodes && network.roads.isNotEmpty() }, release = {}))
+        }, healthy = { end in network.nodes && network.roads.isNotEmpty() }, mapRegion = tripMap(), release = {}))
 }

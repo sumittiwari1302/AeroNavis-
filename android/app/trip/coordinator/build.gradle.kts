@@ -88,3 +88,20 @@ tasks.register<JavaExec>("verifyIndiaPublication") {
         args(apk.asFile.absolutePath, spki.get(), archives.get())
     }
 }
+
+// Host-only smoke test. This local catalog and key never enter the application.
+tasks.register<JavaExec>("verifyOsmLab") {
+    group = "verification"
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("org.aeronavis.app.IndiaPublication")
+    val directory = providers.gradleProperty("osmLabDirectory")
+    val start = providers.gradleProperty("osmStart")
+    val end = providers.gradleProperty("osmEnd")
+    doFirst {
+        val root = file(directory.get())
+        args(root.resolve("catalog.zip"), root.resolve("publisher.spki").readText().trim(), root)
+        require(start.isPresent == end.isPresent) { "Supply both route endpoints or neither" }
+        if (start.isPresent) args(start.get(), end.get())
+    }
+}

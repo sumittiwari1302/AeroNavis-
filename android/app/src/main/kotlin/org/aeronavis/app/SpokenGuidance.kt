@@ -33,14 +33,14 @@ internal fun SpokenGuidance(journey: StateFlow<Journey>, client: BulbulClient? =
         onDispose { lifecycle.removeObserver(observer); tts.shutdown() }
     }
     val state by journey.collectAsState()
-    val key = state.route?.requestId?.let { it to state.stepIndex }
+    val key = state.route?.requestId?.let { it to state.announcementIndex }
     LaunchedEffect(active,key,state.stage) {
         if (!active || key == null || key == last || state.stage != Stage.GUIDING) return@LaunchedEffect
         fun valid(): Boolean {
             val current = journey.value
             val time = current.lastReliableNs ?: return false
             return current.stage == Stage.GUIDING && current.route?.requestId == key.first &&
-                current.stepIndex == key.second && SystemClock.elapsedRealtimeNanos()-time in 0 until 3_000_000_000L
+                current.announcementIndex == key.second && SystemClock.elapsedRealtimeNanos()-time in 0 until 3_000_000_000L
         }
         if (client != null && online()) {
             withTimeoutOrNull(900) {

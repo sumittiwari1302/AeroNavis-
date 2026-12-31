@@ -2,6 +2,11 @@ package org.aeronavis.app
 
 import android.os.SystemClock
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import org.aeronavis.driving.Marker
+import org.aeronavis.driving.Diagram
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import org.aeronavis.app.trip.coordinator.Journey
@@ -37,6 +42,16 @@ internal fun ActiveDrive(journey: StateFlow<Journey>) {
             else -> null
         }
         if (check != null) androidx.compose.material3.Text(check)
-        DrivingScreen(view) { trips.stop(live.tripId) }
+        val region = trips.activeTrip(live.tripId)?.mapRegion
+        val content: (@Composable (Modifier) -> Unit)? = if (region == null) null else { modifier ->
+            Column(modifier) {
+                val route = live.route?.geometryNodes.orEmpty()
+                OfflineMap(region, Modifier.weight(1f).fillMaxWidth(), route, route.lastOrNull(),
+                    position = view.point.takeIf { view.marker == Marker.LIVE },
+                    fallback = { Diagram(view, Modifier.weight(1f)) })
+                androidx.compose.material3.Text(view.map.credits)
+            }
+        }
+        DrivingScreen(view, content) { trips.stop(live.tripId) }
     }
 }

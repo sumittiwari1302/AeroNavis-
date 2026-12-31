@@ -1,5 +1,7 @@
 package org.aeronavis.app
 
+import com.aeronavis.core.maps.router.Maneuver
+import org.aeronavis.app.trip.coordinator.roadCues
 import com.aeronavis.core.maps.router.RouteRequest
 import com.aeronavis.core.maps.router.RouteStatus
 import java.nio.file.Files
@@ -34,6 +36,15 @@ import org.junit.rules.TemporaryFolder
 
 class SignedIndiaPackTest {
     @get:Rule val tempFolder = TemporaryFolder()
+
+    @Test fun geometryVerticesDoNotRepeatSpeechAndJunctionsRemainDistinct() {
+        val steps = listOf(Maneuver("Main", 20.0, "a", "b"), Maneuver("Main", 15.0, "b", "c"),
+            Maneuver("Main", 5.0, "c", "d"), Maneuver("Main", 5.0, "d", "c"),
+            Maneuver("Park", 3.0, "c", "e"))
+        val cues = roadCues(steps, setOf("c"))
+        assertEquals(listOf(0, 0, 2, 3, 4), cues.map { it.startIndex })
+        assertEquals(listOf(35.0, 15.0, 5.0, 5.0, 3.0), cues.map { it.remainingM })
+    }
 
     @Test fun midEdgeStartBeyondJunctionRadiusCannotTakeShortcutBehindDriver() = runBlocking {
         val places = mapOf(
@@ -148,6 +159,25 @@ class SignedIndiaPackTest {
         val route = region.router.submitRequest(RouteRequest("test", 1, entry.version, "a", "b"))
         assertEquals(RouteStatus.SUCCESS, route.status)
         assertEquals(42.0, route.totalDistanceM, 0.0)
+        assertEquals(1, region.estimatedMinutes(route))
+        assertEquals(null, region.copy(roadClasses = emptyMap()).estimatedMinutes(route))
+        assertEquals("b", region.lookup("park   12").single().id)
+        assertEquals("b", region.lookup("LIBRARY").single().id)
+        assertEquals("a", region.lookup("west").single().id)
+        assertTrue(region.lookup("  ").isEmpty())
+        assertTrue(region.lookup("missing place").isEmpty())
+        assertEquals(region.lookup("library"), region.nearbyPlaces("a"))
+        assertEquals("b", region.pin(28.61, 77.24043)?.id)
+        assertEquals(null, region.pin(28.61, 77.240215))
+        assertEquals(null, region.pin(28.612, 77.24))
+        assertEquals(null, region.pin(Double.NaN, 77.24))
+        assertEquals(null, region.pin(29.0, 77.24))
+        org.aeronavis.regions.OfflineTiles(requireNotNull(region.viewport.mbtilesPath)).use { tiles ->
+            assertTrue(requireNotNull(tiles.read(14, 11707, 6831)).isNotEmpty())
+            assertEquals(null, tiles.read(14, 11707, 9552))
+            assertEquals(null, tiles.read(14, -1, 0))
+            assertEquals(null, tiles.read(31, 0, 0))
+        }
         assertEquals(null, region.preview("b", "a"))
         val preview = requireNotNull(region.preview("a", "b"))
         assertEquals("East gate", preview.plan.diagram.labels["b"])

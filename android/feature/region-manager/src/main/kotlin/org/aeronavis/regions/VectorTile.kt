@@ -4,9 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.util.zip.GZIPInputStream
 
-// Check the MVT envelope and required layer metadata. Geometry decoding belongs to the renderer.
-internal fun validateVectorTile(blob: ByteArray) {
-    val bytes = if (blob.size >= 2 && blob[0] == 0x1f.toByte() && blob[1] == 0x8b.toByte()) {
+internal fun unpackTile(blob: ByteArray): ByteArray =
+    if (blob.size >= 2 && blob[0] == 0x1f.toByte() && blob[1] == 0x8b.toByte()) {
         GZIPInputStream(blob.inputStream()).use { input ->
             val out = ByteArrayOutputStream()
             val chunk = ByteArray(8192)
@@ -19,6 +18,9 @@ internal fun validateVectorTile(blob: ByteArray) {
             out.toByteArray()
         }
     } else blob
+// Check the MVT envelope and required layer metadata. Geometry decoding belongs to the renderer.
+internal fun validateVectorTile(blob: ByteArray) {
+    val bytes = unpackTile(blob)
     val tile = ByteBuffer.wrap(bytes)
     require(tile.hasRemaining()) { "Empty vector tile" }
     val names = mutableSetOf<String>()

@@ -39,10 +39,11 @@ data class RegionGraphEdge(
     val isOneWay: Boolean = false,
     val carAllowed: Boolean = true,
     val instruction: String? = null,
-    val reverseInstruction: String? = null
+    val reverseInstruction: String? = null,
+    val roadClass: String? = null
 )
 
-data class Junction(val label: String, val lat: Double, val lon: Double)
+data class Junction(val label: String, val lat: Double, val lon: Double, val listings: List<String> = emptyList())
 
 data class RegionGraphData(
     val nodes: Set<String>,
@@ -435,7 +436,9 @@ object IndiaPackService {
                 val lat = coordinate("lat")
                 val lon = coordinate("lon")
                 require(lat in entry.bbox.minLat..entry.bbox.maxLat && lon in entry.bbox.minLon..entry.bbox.maxLon)
-                Junction(point["label"].requireNonBlankString("label").displayText(), lat, lon)
+                val listings = point.get("listings")?.asJsonArray?.also { require(it.size() <= 64) }
+                    ?.map { it.requireNonBlankString("listing").displayText() }.orEmpty()
+                Junction(point["label"].requireNonBlankString("label").displayText(), lat, lon, listings)
             }
         }
         val edgesArray = root.requireArray("edges")
@@ -470,7 +473,8 @@ object IndiaPackService {
                     isOneWay = isOneWay,
                     carAllowed = carAllowed,
                     instruction = if (signed && carAllowed) cue("instruction") else null,
-                    reverseInstruction = if (signed && carAllowed && !isOneWay) cue("reverse_instruction") else null
+                    reverseInstruction = if (signed && carAllowed && !isOneWay) cue("reverse_instruction") else null,
+                    roadClass = if (signed && obj.has("road_class")) cue("road_class") else null
                 )
             )
         }

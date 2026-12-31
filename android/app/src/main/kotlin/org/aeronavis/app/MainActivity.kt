@@ -4,6 +4,11 @@ import android.Manifest.permission.ACCESS_COARSE_LOCATION
 import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.Intent
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.LifecycleEventObserver
 import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +25,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +58,7 @@ import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.aeronavis.regions.IndiaRegionEntry
+import org.aeronavis.app.trip.coordinator.roadCues
 
 class MainActivity : ComponentActivity() {
     private var access by mutableStateOf(Access.DENIED)
@@ -139,8 +147,14 @@ class MainActivity : ComponentActivity() {
                             var regionQuery by rememberSaveable { mutableStateOf("") }
                             val regionController = remember {
                                 IndiaRegionController(
+                                    catalogProvider = {
+                                        if (BuildConfig.LAB_CATALOG.isEmpty()) org.aeronavis.regions.AllIndiaCatalog.load()
+                                        else org.aeronavis.regions.AllIndiaCatalog.load {
+                                            java.util.Base64.getDecoder().decode(BuildConfig.LAB_CATALOG).inputStream()
+                                        }
+                                    },
                                     verifier = IndiaPublisher(BuildConfig.INDIA_PUBLISHER_SPKI),
-                                    allowNetworkDownload = BuildConfig.DEBUG,
+                                    allowNetworkDownload = BuildConfig.DEBUG && BuildConfig.LAB_CATALOG.isEmpty(),
                                     allowStarterFixture = false,
                                 )
                             }
@@ -185,7 +199,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 is RegionSelectionState.Loading -> {
                                     Text(stringResource(R.string.no_region), style = MaterialTheme.typography.headlineMedium)
-                                    val action = if (BuildConfig.DEBUG) "Checking/downloading" else "Checking local pack for"
+                                    val action = if (BuildConfig.DEBUG && BuildConfig.LAB_CATALOG.isEmpty()) "Checking/downloading" else "Checking local pack for"
                                     Text("$action ${current.name} (${current.version})…", style = MaterialTheme.typography.bodySmall)
                                 }
                                 is RegionSelectionState.Unavailable -> {
@@ -219,7 +233,7 @@ class MainActivity : ComponentActivity() {
                                 Text("Region import unavailable. This build has no trusted publisher.")
                             } else filteredRegions.forEach { entry: IndiaRegionEntry ->
                                 val targetDir = filesDir.toPath()
-                                val buttonLabel = if (BuildConfig.DEBUG) {
+                                val buttonLabel = if (BuildConfig.DEBUG && BuildConfig.LAB_CATALOG.isEmpty()) {
                                     "${entry.name} · ${entry.stateOrUt} (${entry.archiveBytes / 1_000_000} MB)"
                                 } else {
                                     "Check local pack · ${entry.name} · ${entry.stateOrUt}"
@@ -299,24 +313,85 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun PlacePicker(region: LoadedIndiaRegion, title: String, selected: String?, select: (String?) -> Unit) {
-        var query by remember { mutableStateOf("") }
-        OutlinedTextField(query, { query = it; select(null) }, label = { Text(title) }, singleLine = true)
-        if (selected == null && query.isNotBlank()) {
-            var matches by remember(query) { mutableStateOf<List<String>?>(null) }
+        var query by remember(region.digest, selected) { mutableStateOf(selected?.let { region.places[it]?.label }.orEmpty()) }
+        if (selected != null) {
+            val place = region.places.getValue(selected)
+            Text("$title · ${place.label} · ${place.lat}, ${place.lon}")
+            TextButton(onClick = { select(null) }) { Text("Change $title") }
+            return
+        }
+        OutlinedTextField(query, { query = it }, label = { Text(title) }, singleLine = true)
+        if (query.isNotBlank()) {
+            var matches by remember(query) { mutableStateOf<List<PlaceMatch>?>(null) }
             LaunchedEffect(query) {
-                val term = query.trim()
-                matches = withContext(Dispatchers.Default) {
-                    region.places.asSequence().filter { it.value.label.contains(term, ignoreCase = true) }
-                        .take(6).map { it.key }.toList()
+                matches = withContext(Dispatchers.Default) { region.lookup(query) }
+            }
+            if (matches?.isEmpty() == true) Text("No matching road, address or place in this pack")
+            matches.orEmpty().forEach { match ->
+                val place = region.places.getValue(match.id)
+                TextButton(onClick = { select(match.id) }) {
+                    Text("${match.label} · road point ${place.lat}, ${place.lon}")
                 }
             }
-            if (matches?.isEmpty() == true) Text("No matching junction in this region")
-            matches.orEmpty().forEach { id ->
-                val place = region.places.getValue(id)
-                TextButton(onClick = { query = place.label; select(id) }) {
-                    Text("${place.label} · ${place.lat}, ${place.lon}")
-                }
+        }
+    }
+
+    @Composable
+    private fun PreviewGps(region: LoadedIndiaRegion, select: (String) -> Unit) {
+        var waiting by remember { mutableStateOf(false) }
+        var status by remember { mutableStateOf<String?>(null) }
+        LocationControls {
+            OutlinedButton(enabled = !waiting, onClick = { waiting = true; status = null }) {
+                Text(if (waiting) "Waiting for GPS…" else "Use GPS for preview start")
             }
+        }
+        status?.let { Text(it) }
+        if (!waiting || access != Access.READY) return
+        DisposableEffect(region.digest) {
+            val manager = requireNotNull(getSystemService(LocationManager::class.java))
+            var active = true
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    if (!active || !waiting || locationAccess() != Access.READY ||
+                        !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+                    val age = SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos
+                    if (age !in 0L..2_000_000_000L || !location.hasAccuracy() ||
+                        location.accuracy !in 0.01f..10f) return
+                    val point = region.pin(location.latitude, location.longitude)
+                    waiting = false
+                    if (point == null) status = "No clear mapped start here. Choose a road manually."
+                    else select(point.id)
+                }
+                @Deprecated("Legacy GPS callback")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+                override fun onProviderEnabled(provider: String) = Unit
+                override fun onProviderDisabled(provider: String) { waiting = false; refresh() }
+            }
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_PAUSE) waiting = false
+            }
+            lifecycle.addObserver(observer)
+            try {
+                if (checkSelfPermission(ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, mainLooper)
+                } else { waiting = false; refresh() }
+            } catch (_: SecurityException) {
+                waiting = false
+                refresh()
+            } catch (_: IllegalArgumentException) {
+                waiting = false
+                status = "GPS provider unavailable. Choose a road manually."
+            }
+            onDispose {
+                active = false
+                lifecycle.removeObserver(observer)
+                manager.removeUpdates(listener)
+            }
+        }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(15000L)
+            waiting = false
+            status = "No recent precise GPS fix. Choose a road manually."
         }
     }
 
@@ -324,29 +399,62 @@ class MainActivity : ComponentActivity() {
     private fun RegionRoute(region: LoadedIndiaRegion) {
         var start by remember { mutableStateOf<String?>(null) }
         var end by remember { mutableStateOf<String?>(null) }
+        var message by remember { mutableStateOf<String?>(null) }
+        val from = start
+        val to = end
+        var result by remember(from, to) { mutableStateOf<IndiaPreview?>(null) }
+        var pending by remember(from, to) { mutableStateOf(true) }
+        LaunchedEffect(from, to) {
+            if (from != null && to != null && from != to) {
+                result = withContext(Dispatchers.Default) { region.preview(from, to) }
+                pending = false
+            }
+        }
+        val preview = result
+        if (BuildConfig.LAB_CATALOG.isNotEmpty()) Text("Development map · partial roads · do not use for driving")
+        Text("Search offline or tap a road near a mapped point to choose the " +
+            if (start == null) "preview start." else "destination.")
+        val map = remember(region.digest) { region.tripMap() }
+        OfflineMap(map, Modifier.fillMaxWidth().height(280.dp),
+            preview?.route?.geometryNodes.orEmpty(), end, onPin = { lat, lon ->
+                val match = region.pin(lat, lon)
+                message = if (match == null) "No unique road point within 35 m. Zoom in or use search." else null
+                if (match != null) {
+                    if (start == null) start = match.id else end = match.id
+                }
+            })
         Text(region.diagram?.credits.orEmpty())
-        PlacePicker(region, "Preview start", start) { start = it }
-        PlacePicker(region, "Destination", end) { end = it }
-        val from = start ?: return
-        val to = end ?: return
+        message?.let { Text(it) }
+        if (from == null) PreviewGps(region) { start = it; message = null }
+        PlacePicker(region, "Preview start", start) { start = it; message = null }
+        PlacePicker(region, "Destination", end) { end = it; message = null }
+        if (from != null && to == null) {
+            val nearby = remember(region.digest, from) { region.nearbyPlaces(from) }
+            if (nearby.isNotEmpty()) Text("Places near the start · confirm the road point")
+            nearby.forEach { match ->
+                TextButton(onClick = { end = match.id; message = null }) { Text(match.label) }
+            }
+        }
+        if (from == null || to == null) return
         if (from == to) {
             Text("Choose a different destination")
             return
         }
         key(from, to) {
-            var result by remember { mutableStateOf<IndiaPreview?>(null) }
-            var pending by remember { mutableStateOf(true) }
-            LaunchedEffect(Unit) {
-                result = withContext(Dispatchers.Default) { region.preview(from, to) }
-                pending = false
-            }
-            val preview = result
             if (preview == null) {
                 Text(if (pending) "Calculating offline…" else "No legal car route found")
             } else {
                 Text("Preview · ${preview.route.totalDistanceM.toInt()} m")
-                preview.route.maneuvers.take(10).forEach { Text("${it.instruction} · ${it.distanceM.toInt()} m") }
-                if (preview.route.maneuvers.size > 10) Text("Showing the first 10 steps")
+                region.estimatedMinutes(preview.route)?.let {
+                    Text("About $it min · road class estimate, excluding stops and traffic")
+                }
+                val cues = remember(preview) {
+                    roadCues(preview.route.maneuvers, region.junctions).filterIndexed { i, cue -> i == cue.startIndex }
+                }
+                cues.take(10).forEach {
+                    Text("${preview.route.maneuvers[it.startIndex].instruction} · ${kotlin.math.ceil(it.remainingM).toInt()} m")
+                }
+                if (cues.size > 10) Text("Showing the first 10 steps")
                 Text("Guidance calculates a new route from your live location. Start near a mapped junction or follow a mapped road with a reliable GPS heading.")
                 Text(stringResource(R.string.rationale))
                 LocationControls {
