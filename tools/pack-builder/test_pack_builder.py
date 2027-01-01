@@ -11,6 +11,14 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cdn_pack_updater import (
+    PackBuildError,
+    compute_sha256_and_size,
+    package_region_pack,
+    resolve_upload_config,
+    run_cli,
+    update_catalog_manifest,
+)
 from pack_builder import (
     INDIA_FORMAT,
     REQUIRED_ASSETS,
@@ -23,14 +31,6 @@ from pack_builder import (
     smoke_test_offline_pack,
     verify_pack,
     write_india_archive,
-)
-from cdn_pack_updater import (
-    PackBuildError,
-    compute_sha256_and_size,
-    package_region_pack,
-    resolve_upload_config,
-    run_cli,
-    update_catalog_manifest,
 )
 
 
