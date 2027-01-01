@@ -30,7 +30,9 @@ class RegionLifecycleStatusTest {
         assertEquals(RegionPackStatus.DOWNLOADING, downloading.status)
 
         // 3. INSTALLED
-        IndiaPackService.installStarterSmokeFixture(pune, filesDir)
+        val dir = IndiaPackService.regionDir(filesDir, pune)
+        Files.createDirectories(dir)
+        Files.writeString(dir.resolve("graph.json"), """{"nodes":["start","end"],"edges":[]}""")
         val installed = RegionLifecycleManager.inspectStatus(filesDir, pune)
         assertEquals(RegionPackStatus.INSTALLED, installed.status)
         assertEquals(pune.version, installed.installedVersion)
@@ -43,7 +45,6 @@ class RegionLifecycleStatusTest {
         assertEquals(pune.version, updateAvail.installedVersion)
 
         // 5. INCOMPATIBLE when manifest schema_version mismatches
-        val dir = IndiaPackService.regionDir(filesDir, pune)
         Files.writeString(dir.resolve("manifest.json"), """{"schema_version":"99.0.0"}""")
         val incompatible = RegionLifecycleManager.inspectStatus(filesDir, pune)
         assertEquals(RegionPackStatus.INCOMPATIBLE, incompatible.status)
