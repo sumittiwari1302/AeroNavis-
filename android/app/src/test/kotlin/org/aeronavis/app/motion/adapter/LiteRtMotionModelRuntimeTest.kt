@@ -1,0 +1,22 @@
+package org.aeronavis.app.motion.adapter
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LiteRtMotionModelRuntimeTest {
+    @Test
+    fun uninitializedRuntimeFailsClosedAndRejectsInvalidWindows() {
+        val runtime = LiteRtMotionModelRuntime()
+        assertEquals(LiteRtRuntimeState.DISABLED, runtime.state)
+        assertNull(runtime.infer(FloatArray(200 * 6)))
+        assertNull(runtime.infer(FloatArray(10)))
+    }
+
+    @Test
+    fun inferenceResultMarksSigmaUncalibratedForFusion() {
+        val result = MotionInferenceResult(deltaVForwardMps = 0.5f, rawSigmaMps = 0.05f)
+        assertFalse(result.sigmaCalibratedForFusion)
+    }
+}
