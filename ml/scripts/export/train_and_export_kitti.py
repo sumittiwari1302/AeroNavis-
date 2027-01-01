@@ -11,11 +11,86 @@ import numpy as np
 import tensorflow as tf
 from ai_edge_litert.interpreter import Interpreter
 
+from ml.scripts.export.compatibility import (
+    evaluate_numerical_comparison,
+    validate_model_outputs,
+    validate_operators,
+    validate_tensor_spec,
+)
 from ml.src.data.kitti.adapter import (
     KittiValidationError,
     build_causal_windows,
     load_kitti_oxts_sequence,
 )
+
+ROOT = Path(__file__).resolve().parents[3]
+TRAIN = ("2011_09_28_drive_0002_extract", "2011_09_26_drive_0013_extract")
+EVAL = ("2011_09_28_drive_0001_extract",)
+
+
+def load_splits(root: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Require the entire experiment roster, with no duplicated sessions."""
+    if not root.is_dir() or root.resolve().is_relative_to(ROOT):
+        raise KittiValidationError("Specify an external KITTI directory with --kitti-root")
+    drives = {}
+    fingerprints = set()
+    for path in sorted(root.rglob("oxts")):
+        name = path.parent.name
+        if name not in TRAIN + EVAL:
+            continue
+        if name in drives:
+            raise KittiValidationError(f"Ambiguous recording: {name}")
+        report = load_kitti_oxts_sequence(path)
+        x, y = build_causal_windows(report.samples)
+        if not len(x):
+            raise KittiValidationError(f"Drive too short: {name}")
+        fingerprint = hashlib.sha256(memoryview(x)).hexdigest()
+        if fingerprint in fingerprints:
+            raise KittiValidationError(f"Repeated drive: {name}")
+        fingerprints.add(fingerprint)
+        drives[name] = (x[::10], y[::10]) if name in EVAL else (x, y)
+    missing = set(TRAIN + EVAL) - drives.keys()
+    if missing:
+        raise KittiValidationError(f"Missing required drives: {sorted(missing)}")
+    x_train = np.concatenate([drives[n][0] for n in TRAIN])
+    y_train = np.concatenate([drives[n][1] for n in TRAIN])
+    return x_train, y_train, *drives[EVAL[0]]
+
+
+def require_improvement(predictions: np.ndarray, truth: np.ndarray) -> tuple[float, float]:
+    errors = validate_model_outputs(predictions)
+    if errors or not len(truth) or truth.shape != (len(predictions), 1) or not np.isfinite(truth).all():
+        raise KittiValidationError(f"Invalid evaluation inputs: {errors}")
+    mae = float(np.mean(np.abs(predictions[:, :1] - truth), dtype=np.float64))
+    baseline = float(np.mean(np.abs(truth), dtype=np.float64))
+    if not 0 <= mae < baseline < float("inf"):
+        raise KittiValidationError(f"Rejected MAE {mae:.6f} vs zero baseline {baseline:.6f}")
+    return mae, baseline
+
+
+def check_conversion(run, source, truth, config):
+    errors = validate_operators(run["required_operators"], config["allowed_builtin_operators"])
+    for role in ("input", "output"):
+        tensor = run[role + "_tensor"]
+        errors.extend(validate_tensor_spec(tensor, role, config[role + "_shape"]))
+        if tensor["dtype"] != "int8" or tensor.get("quantization", {}).get("per_channel"):
+            errors.append(f"{role} must be per-tensor int8")
+    if errors:
+        raise KittiValidationError(str(errors))
+    mae, _ = require_improvement(run["outputs"], truth)
+    policy = config["validation_policy"]
+    comparison = evaluate_numerical_comparison(
+        source,
+        run["outputs"],
+        config["predeclared_tolerances"]["int8_vs_source"],
+        input_quantized_int8=run["input_quantized_int8"],
+        output_quantized_int8=run["output_quantized_int8"],
+        anchor_speed_mps=policy["anchor_speed_mps"],
+        window_duration_s=policy["window_duration_s"],
+    )
+    if not comparison["passed"]:
+        raise KittiValidationError(str(comparison["failures"]))
+    return mae, comparison
 
 
 def main() -> None:
