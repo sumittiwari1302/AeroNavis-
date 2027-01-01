@@ -108,6 +108,7 @@ dependencies {
     debugImplementation(project(":feature:preview"))
     implementation(project(":core:maps:router"))
     implementation("com.google.code.gson:gson:2.11.0")
+    implementation("com.google.ai.edge.litert:litert:1.0.1")
     val composeBom = platform("androidx.compose:compose-bom:2025.08.01")
     implementation(composeBom)
     implementation("androidx.compose.material3:material3")
