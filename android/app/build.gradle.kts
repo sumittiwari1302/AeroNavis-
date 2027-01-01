@@ -23,6 +23,7 @@ android {
         applicationId = "org.aeronavis.app"
         minSdk = 29
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "SARVAM_PROXY_BASE_URL", "\"https://aeronavis.onrender.com\"")
         targetSdk = 36
         val publisher = providers.gradleProperty("indiaPublisherSpki").orNull.orEmpty()
         require(publisher.matches(Regex("[A-Za-z0-9+/]*={0,2}"))) { "Expected base64 publisher SPKI" }
