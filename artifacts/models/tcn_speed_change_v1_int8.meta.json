@@ -12,8 +12,14 @@
   ],
   "train_windows": 256,
   "eval_windows": 48,
-  "held_out_mae_mps": 1.1118,
+  "held_out_float32_mae_mps": 1.1118,
+  "held_out_int8_mae_mps": 1.4253,
+  "held_out_int8_rmse_mps": 1.6046,
   "zero_baseline_mae_mps": 1.7606,
-  "sha256": "144838ad2995b1ed3ab05dceb935058b17bc1b12923b86394704281b93a2a71c",
+  "saturated_dv_windows": 0,
+  "sigma_calibration_scale": 1.0,
+  "calibrated_within_1sigma_pct": 0.0,
+  "calibrated_within_2sigma_pct": 0.0,
+  "sha256": "bd449fa1cbb58e4e2664b42f27d6f36f20b1317559827ef64209bd3ebd6bf245",
   "size_bytes": 8744
 }
