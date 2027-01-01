@@ -4,17 +4,16 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import zipfile
-from typing import Callable, Mapping
-
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
 
 DEFAULT_CATALOG_PATH = (
     Path(__file__).resolve().parents[2]
