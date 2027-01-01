@@ -24,6 +24,14 @@ from pack_builder import (
     verify_pack,
     write_india_archive,
 )
+from cdn_pack_updater import (
+    PackBuildError,
+    compute_sha256_and_size,
+    package_region_pack,
+    resolve_upload_config,
+    run_cli,
+    update_catalog_manifest,
+)
 
 
 def _create_synthetic_inputs(input_dir: Path) -> dict:
@@ -173,6 +181,82 @@ class PackBuilderTests(unittest.TestCase):
             out_bad = build_deterministic_pack(in_dir, tmp_path / "pack_bad", meta, self.signer)
             with self.assertRaises(IncompatiblePackError):
                 verify_pack(out_bad, self.signer)
+
+
+class CdnPackUpdaterTests(unittest.TestCase):
+    def test_package_computes_exact_sha256_size_and_dry_run_manifest_update(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            input_root = tmp_path / "inputs"
+            pune_dir = input_root / "in-mh-pune-v1"
+            pune_dir.mkdir(parents=True)
+            (pune_dir / "tiles.mbtiles").write_bytes(b"SQLite format 3\x00pune-tiles")
+            (pune_dir / "graph.json").write_text('{"nodes":["start","end"],"edges":[]}', encoding="utf-8")
+
+            catalog_path = tmp_path / "all_india_regions.json"
+            original_catalog = {
+                "catalog_version": "1.0.0",
+                "cdn_base_url": "https://cdn.example.invalid/old",
+                "regions": [
+                    {
+                        "region_id": "in-mh-pune-v1",
+                        "name": "Pune",
+                        "version": "2026.12.01",
+                        "archive_bytes": 1,
+                        "expanded_bytes": 1,
+                        "sha256": "0" * 64,
+                        "download_url": "https://cdn.example.invalid/old/pune.zip",
+                    }
+                ],
+            }
+            catalog_path.write_text(json.dumps(original_catalog), encoding="utf-8")
+
+            out_dir = tmp_path / "dist"
+            rc = run_cli([
+                "--input-root", str(input_root),
+                "--output-dir", str(out_dir),
+                "--catalog", str(catalog_path),
+                "--version", "2027.01.01",
+                "--cdn-base-url", "https://r2.aeronavis.org/india/v2",
+                "--dry-run",
+            ])
+            self.assertEqual(rc, 0)
+
+            archive_path = out_dir / "in-mh-pune-v1-2027.01.01.zip"
+            self.assertTrue(archive_path.is_file())
+            sha, size_bytes = compute_sha256_and_size(archive_path)
+            self.assertEqual(sha, hashlib.sha256(archive_path.read_bytes()).hexdigest())
+            self.assertEqual(size_bytes, archive_path.stat().st_size)
+            # Dry run must leave catalog untouched on disk
+            self.assertEqual(json.loads(catalog_path.read_text(encoding="utf-8"))["regions"][0]["sha256"], "0" * 64)
+
+            # Non-dry-run updates catalog cleanly
+            pkg = package_region_pack("in-mh-pune-v1", "2027.01.01", pune_dir, out_dir, "https://r2.aeronavis.org/india/v2")
+            update_catalog_manifest(catalog_path, [pkg], cdn_base_url="https://r2.aeronavis.org/india/v2", dry_run=False)
+            updated = json.loads(catalog_path.read_text(encoding="utf-8"))
+            self.assertEqual(updated["cdn_base_url"], "https://r2.aeronavis.org/india/v2")
+            entry = updated["regions"][0]
+            self.assertEqual(entry["version"], "2027.01.01")
+            self.assertEqual(entry["sha256"], sha)
+            self.assertEqual(entry["archive_bytes"], size_bytes)
+            self.assertEqual(entry["download_url"], "https://r2.aeronavis.org/india/v2/in-mh-pune-v1-2027.01.01.zip")
+
+    def test_missing_files_and_missing_credentials_raise_pack_build_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            empty_region = tmp_path / "in-mh-pune-v1"
+            empty_region.mkdir()
+            with self.assertRaises(PackBuildError):
+                package_region_pack("in-mh-pune-v1", "2027.01.01", empty_region, tmp_path / "out", "https://cdn.example.com")
+
+            (empty_region / "tiles.mbtiles").write_bytes(b"tiles")
+            with self.assertRaises(PackBuildError):
+                package_region_pack("in-mh-pune-v1", "2027.01.01", empty_region, tmp_path / "out", "https://cdn.example.com")
+
+        with self.assertRaises(PackBuildError):
+            resolve_upload_config("r2", "https://cdn.example.com", environ={})
+        with self.assertRaises(PackBuildError):
+            resolve_upload_config("s3", "https://cdn.example.com", environ={})
 
 
 if __name__ == "__main__":
