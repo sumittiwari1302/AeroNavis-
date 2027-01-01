@@ -2,6 +2,7 @@
 # Verified for local TCN, car-experiment, and evaluation tests (#175).
 numpy>=2.0.0
 torch>=2.5.0
+pytest>=8.0.0
 
 # Optional LiteRT export/verification dependencies (see ml/scripts/export/README.md, Python 3.12):
 # tensorflow==2.22.1
