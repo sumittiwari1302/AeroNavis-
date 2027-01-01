@@ -55,7 +55,7 @@ class GatedExperimentalMotionBridge(
     ): ExperimentalInferenceOutcome {
         val decision = policy.evaluate(eligibility)
         if (decision.mode != AssistanceMode.MODEL_ASSISTED) {
-            return ExperimentalInferenceOutcome.BaselineFallback(decision, decision.reason.name)
+            return ExperimentalInferenceOutcome.BaselineFallback(decision, decision.reasonCode.name)
         }
         if (!runtime.isReady) {
             return ExperimentalInferenceOutcome.BaselineFallback(decision, "RUNTIME_NOT_READY")
