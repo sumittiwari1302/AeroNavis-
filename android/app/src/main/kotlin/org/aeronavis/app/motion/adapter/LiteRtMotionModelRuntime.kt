@@ -1,0 +1,94 @@
+package org.aeronavis.app.motion.adapter
+
+import android.content.res.AssetManager
+import org.tensorflow.lite.DataType
+import org.tensorflow.lite.Interpreter
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+
+enum class LiteRtRuntimeState {
+    AVAILABLE,
+    LOADING,
+    READY,
+    DISABLED,
+    FAILED,
+}
+
+data class MotionInferenceResult(
+    val deltaVForwardMps: Float,
+    val rawSigmaMps: Float,
+    val sigmaCalibratedForFusion: Boolean = false,
+)
+
+/**
+ * Offline-first LiteRT runtime for `tcn_speed_change_v1` (`[1, 200, 6]` -> `[1, 2]`).
+ * Dynamically inspects tensor types/shapes and fails closed when the asset is missing.
+ */
+class LiteRtMotionModelRuntime(
+    private val assetPath: String = "models/tcn_speed_change_v1_dyn_int8.tflite",
+) : AutoCloseable {
+    var state: LiteRtRuntimeState = LiteRtRuntimeState.DISABLED
+        private set
+
+    private var interpreter: Interpreter? = null
+
+    fun initialize(assets: AssetManager): LiteRtRuntimeState {
+        state = LiteRtRuntimeState.LOADING
+        return try {
+            val afd = assets.openFd(assetPath)
+            val buffer = FileInputStream(afd.fileDescriptor).channel.map(
+                FileChannel.MapMode.READ_ONLY,
+                afd.startOffset,
+                afd.declaredLength,
+            )
+            val interp = Interpreter(buffer)
+            val inTensor = interp.getInputTensor(0)
+            val outTensor = interp.getOutputTensor(0)
+            require(inTensor.shape().contentEquals(intArrayOf(1, 200, 6))) {
+                "Unexpected input shape: ${inTensor.shape().contentToString()}"
+            }
+            require(outTensor.shape().contentEquals(intArrayOf(1, 2))) {
+                "Unexpected output shape: ${outTensor.shape().contentToString()}"
+            }
+            require(inTensor.dataType() == DataType.FLOAT32 && outTensor.dataType() == DataType.FLOAT32) {
+                "Expected FLOAT32 I/O for Dynamic-Range model"
+            }
+            interpreter = interp
+            state = LiteRtRuntimeState.READY
+            state
+        } catch (_: Throwable) {
+            interpreter = null
+            state = LiteRtRuntimeState.FAILED
+            state
+        }
+    }
+
+    fun infer(window200x6: FloatArray): MotionInferenceResult? {
+        val interp = interpreter ?: return null
+        if (state != LiteRtRuntimeState.READY || window200x6.size != 200 * 6) return null
+        if (window200x6.any { !it.isFinite() }) return null
+
+        val inBuf = ByteBuffer.allocateDirect(200 * 6 * 4).order(ByteOrder.nativeOrder())
+        window200x6.forEach { inBuf.putFloat(it) }
+        inBuf.rewind()
+
+        val outArr = Array(1) { FloatArray(2) }
+        interp.run(inBuf, outArr)
+        val dv = outArr[0][0]
+        val sig = outArr[0][1]
+        if (!dv.isFinite() || !sig.isFinite()) return null
+        return MotionInferenceResult(
+            deltaVForwardMps = dv,
+            rawSigmaMps = sig,
+            sigmaCalibratedForFusion = false,
+        )
+    }
+
+    override fun close() {
+        interpreter?.close()
+        interpreter = null
+        state = LiteRtRuntimeState.DISABLED
+    }
+}
