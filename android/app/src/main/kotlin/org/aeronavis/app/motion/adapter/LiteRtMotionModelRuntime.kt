@@ -29,21 +29,28 @@ data class MotionInferenceResult(
 class LiteRtMotionModelRuntime(
     private val assetPath: String = "models/tcn_speed_change_v1_dyn_int8.tflite",
 ) : AutoCloseable {
+    private val lock = Any()
+
+    @Volatile
     var state: LiteRtRuntimeState = LiteRtRuntimeState.DISABLED
         private set
 
     private var interpreter: Interpreter? = null
 
-    fun initialize(assets: AssetManager): LiteRtRuntimeState {
+    fun initialize(assets: AssetManager): LiteRtRuntimeState = synchronized(lock) {
         state = LiteRtRuntimeState.LOADING
-        return try {
-            val afd = assets.openFd(assetPath)
-            val buffer = FileInputStream(afd.fileDescriptor).channel.map(
-                FileChannel.MapMode.READ_ONLY,
-                afd.startOffset,
-                afd.declaredLength,
-            )
-            val interp = Interpreter(buffer)
+        var interp: Interpreter? = null
+        return@synchronized try {
+            val buffer = assets.openFd(assetPath).use { afd ->
+                FileInputStream(afd.fileDescriptor).use { fis ->
+                    fis.channel.map(
+                        FileChannel.MapMode.READ_ONLY,
+                        afd.startOffset,
+                        afd.declaredLength,
+                    )
+                }
+            }
+            interp = Interpreter(buffer)
             val inTensor = interp.getInputTensor(0)
             val outTensor = interp.getOutputTensor(0)
             require(inTensor.shape().contentEquals(intArrayOf(1, 200, 6))) {
@@ -55,39 +62,43 @@ class LiteRtMotionModelRuntime(
             require(inTensor.dataType() == DataType.FLOAT32 && outTensor.dataType() == DataType.FLOAT32) {
                 "Expected FLOAT32 I/O for Dynamic-Range model"
             }
+            interpreter?.close()
             interpreter = interp
             state = LiteRtRuntimeState.READY
             state
         } catch (_: Throwable) {
+            runCatching { interp?.close() }
+            interpreter?.close()
             interpreter = null
             state = LiteRtRuntimeState.FAILED
             state
         }
     }
 
-    fun infer(window200x6: FloatArray): MotionInferenceResult? {
-        val interp = interpreter ?: return null
-        if (state != LiteRtRuntimeState.READY || window200x6.size != 200 * 6) return null
-        if (window200x6.any { !it.isFinite() }) return null
+    fun infer(window200x6: FloatArray): MotionInferenceResult? = synchronized(lock) {
+        val interp = interpreter ?: return@synchronized null
+        if (state != LiteRtRuntimeState.READY || window200x6.size != 200 * 6) return@synchronized null
+        if (window200x6.any { !it.isFinite() }) return@synchronized null
 
         val inBuf = ByteBuffer.allocateDirect(200 * 6 * 4).order(ByteOrder.nativeOrder())
         window200x6.forEach { inBuf.putFloat(it) }
         inBuf.rewind()
 
         val outArr = Array(1) { FloatArray(2) }
-        interp.run(inBuf, outArr)
+        val ran = runCatching { interp.run(inBuf, outArr) }.isSuccess
+        if (!ran) return@synchronized null
         val dv = outArr[0][0]
         val sig = outArr[0][1]
-        if (!dv.isFinite() || !sig.isFinite()) return null
-        return MotionInferenceResult(
+        if (!dv.isFinite() || !sig.isFinite()) return@synchronized null
+        return@synchronized MotionInferenceResult(
             deltaVForwardMps = dv,
             rawSigmaMps = sig,
             sigmaCalibratedForFusion = false,
         )
     }
 
-    override fun close() {
-        interpreter?.close()
+    override fun close() = synchronized(lock) {
+        runCatching { interpreter?.close() }
         interpreter = null
         state = LiteRtRuntimeState.DISABLED
     }
