@@ -64,6 +64,20 @@ android {
         sourceSets.getByName("androidTest").assets.directories.add("build/generated/labTestPack")
         tasks.named("preBuild") { dependsOn(labTestPack) }
     }
+    signingConfigs {
+        create("release") {
+            val keystorePath = providers.environmentVariable("AERONAVIS_KEYSTORE_PATH").orNull
+            val keystorePassword = providers.environmentVariable("AERONAVIS_KEYSTORE_PASSWORD").orNull
+            val keyAliasVal = providers.environmentVariable("AERONAVIS_KEY_ALIAS").orNull
+            val keyPasswordVal = providers.environmentVariable("AERONAVIS_KEY_PASSWORD").orNull
+            if (!keystorePath.isNullOrBlank() && !keystorePassword.isNullOrBlank() && !keyAliasVal.isNullOrBlank() && !keyPasswordVal.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = keyAliasVal
+                keyPassword = keyPasswordVal
+            }
+        }
+    }
     buildTypes.named("debug") {
         providers.gradleProperty("osmLabDirectory").orNull?.let { path ->
             // Private sandbox for opt-in tests that write history across process restarts.
