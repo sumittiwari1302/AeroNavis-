@@ -190,4 +190,34 @@ class IndiaRegionIntegrationTest {
         assertFalse(publisher.verify("other", raw, signature))
         assertFalse(publisher.verify(id, raw + 1.toByte(), signature))
     }
+
+    @Test
+    fun controllerInspectsStatusCancelsAndDeletesInstalledRegion() = runBlocking {
+        val pune = requireNotNull(AllIndiaCatalog.findById("in-mh-pune-v1"))
+        val filesDir = tempFolder.newFolder("controller-lifecycle").toPath()
+        val controller = IndiaRegionController(
+            catalogProvider = { listOf(pune) },
+            allowNetworkDownload = false,
+            allowStarterFixture = false
+        )
+
+        assertEquals(
+            org.aeronavis.regions.RegionPackStatus.NOT_DOWNLOADED,
+            controller.inspectRegionStatus(pune, filesDir).status
+        )
+        val dir = IndiaPackService.regionDir(filesDir, pune)
+        java.nio.file.Files.createDirectories(dir)
+        java.nio.file.Files.writeString(dir.resolve("graph.json"), """{"nodes":["A","B"],"edges":[]}""")
+        assertEquals(
+            org.aeronavis.regions.RegionPackStatus.INSTALLED,
+            controller.inspectRegionStatus(pune, filesDir).status
+        )
+        assertTrue(controller.deleteRegion(pune, filesDir))
+        assertEquals(
+            org.aeronavis.regions.RegionPackStatus.NOT_DOWNLOADED,
+            controller.inspectRegionStatus(pune, filesDir).status
+        )
+        controller.cancelSelection()
+        assertEquals(RegionSelectionState.Idle, controller.state.value)
+    }
 }

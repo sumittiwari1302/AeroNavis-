@@ -8,6 +8,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -257,6 +258,65 @@ class CdnPackUpdaterTests(unittest.TestCase):
             resolve_upload_config("r2", "https://cdn.example.com", environ={})
         with self.assertRaises(PackBuildError):
             resolve_upload_config("s3", "https://cdn.example.com", environ={})
+
+    def test_package_embeds_complete_manifest_and_rejects_mismatched_or_empty_graph(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            pune_dir = tmp_path / "in-mh-pune-v1"
+            pune_dir.mkdir(parents=True)
+            (pune_dir / "tiles.mbtiles").write_bytes(b"SQLite format 3\x00pune-tiles")
+            (pune_dir / "graph.json").write_text(
+                json.dumps(
+                    {
+                        "region_id": "in-mh-pune-v1",
+                        "version": "2027.01.02",
+                        "nodes": ["A", "B"],
+                        "edges": [{"from": "A", "to": "B", "distance_m": 120.0}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            pkg = package_region_pack(
+                region_id="in-mh-pune-v1",
+                version="2027.01.02",
+                input_dir=pune_dir,
+                output_dir=tmp_path / "dist",
+                cdn_base_url="https://cdn.example.com",
+                region_name="Pune",
+                object_prefix_template="regions/{region_id}/{version}",
+                require_non_empty_edges=True,
+            )
+            self.assertEqual(pkg.object_key, "regions/in-mh-pune-v1/2027.01.02/in-mh-pune-v1-2027.01.02.zip")
+            self.assertEqual(
+                pkg.download_url,
+                "https://cdn.example.com/regions/in-mh-pune-v1/2027.01.02/in-mh-pune-v1-2027.01.02.zip",
+            )
+            with zipfile.ZipFile(pkg.archive_path, "r") as zf:
+                manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
+            self.assertEqual(manifest["region_id"], "in-mh-pune-v1")
+            self.assertEqual(manifest["region_name"], "Pune")
+            self.assertEqual(manifest["map_file"], "tiles.mbtiles")
+            self.assertEqual(manifest["routing_file"], "graph.json")
+            self.assertEqual(manifest["schema_version"], "1.0.0")
+            self.assertIn("tiles.mbtiles", manifest["sha256"])
+            self.assertIn("graph.json", manifest["sha256"])
+
+            # Region mismatch must fail
+            with self.assertRaises(PackBuildError):
+                package_region_pack("in-mh-mumbai-v1", "2027.01.02", pune_dir, tmp_path / "dist", "https://cdn.example.com")
+
+            # Empty nodes or edges must fail when require_non_empty_edges=True
+            (pune_dir / "graph.json").write_text('{"nodes":["A"],"edges":[]}', encoding="utf-8")
+            with self.assertRaises(PackBuildError):
+                package_region_pack(
+                    "in-mh-pune-v1",
+                    "2027.01.02",
+                    pune_dir,
+                    tmp_path / "dist",
+                    "https://cdn.example.com",
+                    require_non_empty_edges=True,
+                )
 
 
 if __name__ == "__main__":

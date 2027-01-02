@@ -20,6 +20,8 @@ import kotlinx.coroutines.isActive
 import org.aeronavis.regions.AllIndiaCatalog
 import org.aeronavis.regions.IndiaPackService
 import org.aeronavis.regions.IndiaRegionEntry
+import org.aeronavis.regions.RegionLifecycleManager
+import org.aeronavis.regions.RegionStorageSnapshot
 
 /** The trust anchor comes from the build, never the downloaded manifest. */
 class IndiaPublisher(private val spki: String) : RegionTransfer.SignatureVerifier {
@@ -72,6 +74,25 @@ class IndiaRegionController(
 
     fun search(query: String, limit: Int = 5): List<IndiaRegionEntry> =
         AllIndiaCatalog.search(query, catalog).take(limit)
+
+    fun inspectRegionStatus(entry: IndiaRegionEntry, filesDir: Path): RegionStorageSnapshot =
+        RegionLifecycleManager.inspectStatus(filesDir, entry)
+
+    fun deleteRegion(entry: IndiaRegionEntry, filesDir: Path): Boolean {
+        val deleted = RegionLifecycleManager.deleteInstalledPack(filesDir, entry)
+        val current = _state.value
+        if (deleted && current is RegionSelectionState.Ready && current.region.viewport.regionId == entry.regionId) {
+            _state.value = RegionSelectionState.Idle
+        }
+        return deleted
+    }
+
+    fun cancelSelection() {
+        requestSeq.incrementAndGet()
+        if (_state.value is RegionSelectionState.Loading) {
+            _state.value = RegionSelectionState.Idle
+        }
+    }
 
     suspend fun selectRegion(
         entry: IndiaRegionEntry,
