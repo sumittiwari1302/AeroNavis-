@@ -12,6 +12,8 @@ class LiteRtMotionModelRuntimeTest {
         assertEquals(LiteRtRuntimeState.DISABLED, runtime.state)
         assertNull(runtime.infer(FloatArray(200 * 6)))
         assertNull(runtime.infer(FloatArray(10)))
+        val nonFinite = FloatArray(200 * 6) { if (it == 0) Float.NaN else 0f }
+        assertNull(runtime.infer(nonFinite))
     }
 
     @Test

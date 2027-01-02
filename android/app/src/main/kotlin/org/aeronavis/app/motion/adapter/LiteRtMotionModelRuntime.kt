@@ -1,6 +1,9 @@
 package org.aeronavis.app.motion.adapter
 
 import android.content.res.AssetManager
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
@@ -73,6 +76,13 @@ class LiteRtMotionModelRuntime(
             state = LiteRtRuntimeState.FAILED
             state
         }
+    }
+
+    suspend fun inferAsync(
+        window200x6: FloatArray,
+        dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ): MotionInferenceResult? = withContext(dispatcher) {
+        infer(window200x6)
     }
 
     fun infer(window200x6: FloatArray): MotionInferenceResult? = synchronized(lock) {
