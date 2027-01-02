@@ -13,6 +13,7 @@ import sys
 import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 DEFAULT_CATALOG_PATH = (
@@ -25,6 +26,9 @@ DEFAULT_CATALOG_PATH = (
     / "resources"
     / "all_india_regions.json"
 )
+SCHEMA_VERSION = "1.0.0"
+DEFAULT_MIN_APP_VERSION = "0.1.0"
+DEFAULT_ATTRIBUTION = "© OpenStreetMap contributors (ODbL 1.0)"
 
 
 class PackBuildError(Exception):
@@ -42,6 +46,7 @@ class PackagedRegionArchive:
     expanded_bytes: int
     sha256: str
     download_url: str
+    object_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -72,36 +77,123 @@ def compute_sha256_and_size(file_path: Path) -> tuple[str, int]:
     return digest.hexdigest(), total_bytes
 
 
+def _validate_region_inputs(
+    region_id: str,
+    version: str,
+    mbtiles_path: Path,
+    graph_path: Path,
+    require_non_empty_edges: bool = False,
+) -> dict:
+    """Validate non-empty map tiles, routing graph structure, and region/version consistency."""
+    if not mbtiles_path.is_file():
+        raise PackBuildError(f"Missing required tiles.mbtiles for '{region_id}' in {mbtiles_path.parent}")
+    if mbtiles_path.stat().st_size == 0:
+        raise PackBuildError(f"Empty tiles.mbtiles for '{region_id}' in {mbtiles_path.parent}")
+    if not graph_path.is_file():
+        raise PackBuildError(f"Missing required graph.json for '{region_id}' in {graph_path.parent}")
+
+    try:
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise PackBuildError(f"Invalid graph.json for '{region_id}': {exc}") from exc
+
+    if not isinstance(graph, dict):
+        raise PackBuildError(f"graph.json root must be a JSON object for '{region_id}'")
+    nodes = graph.get("nodes")
+    edges = graph.get("edges")
+    if not isinstance(nodes, list) or len(nodes) == 0:
+        raise PackBuildError(f"graph.json must contain non-empty 'nodes' for '{region_id}'")
+    if not isinstance(edges, list) or (require_non_empty_edges and len(edges) == 0):
+        raise PackBuildError(f"graph.json must contain valid 'edges' for '{region_id}'")
+    if "region_id" in graph and graph["region_id"] != region_id:
+        raise PackBuildError(
+            f"graph.json region_id '{graph['region_id']}' does not match '{region_id}'"
+        )
+    if "version" in graph and graph["version"] != version:
+        raise PackBuildError(
+            f"graph.json version '{graph['version']}' does not match '{version}'"
+        )
+    return graph
+
+
 def package_region_pack(
     region_id: str,
     version: str,
     input_dir: Path,
     output_dir: Path,
     cdn_base_url: str,
+    region_name: str | None = None,
+    attribution: str = DEFAULT_ATTRIBUTION,
+    minimum_app_version: str = DEFAULT_MIN_APP_VERSION,
+    build_timestamp: str | None = None,
+    object_prefix_template: str = "",
+    require_non_empty_edges: bool = False,
 ) -> PackagedRegionArchive:
-    """Package `<region_id>`'s `tiles.mbtiles` and `graph.json` into a deterministic zip archive."""
+    """Package `<region_id>`'s `tiles.mbtiles`, `graph.json`, and `manifest.json` into a deterministic zip archive."""
     mbtiles_path = input_dir / "tiles.mbtiles"
     graph_path = input_dir / "graph.json"
-    if not mbtiles_path.is_file():
-        raise PackBuildError(f"Missing required tiles.mbtiles for '{region_id}' in {input_dir}")
-    if not graph_path.is_file():
-        raise PackBuildError(f"Missing required graph.json for '{region_id}' in {input_dir}")
+    _validate_region_inputs(
+        region_id=region_id,
+        version=version,
+        mbtiles_path=mbtiles_path,
+        graph_path=graph_path,
+        require_non_empty_edges=require_non_empty_edges,
+    )
 
     output_dir.mkdir(parents=True, exist_ok=True)
     archive_name = f"{region_id}-{version}.zip"
     archive_path = output_dir / archive_name
 
-    expanded_bytes = 0
+    tiles_bytes = mbtiles_path.read_bytes()
+    graph_bytes = graph_path.read_bytes()
+    attribution_path = input_dir / "ATTRIBUTION.txt"
+    attribution_bytes = (
+        attribution_path.read_bytes()
+        if attribution_path.is_file()
+        else (attribution.strip() + "\n").encode("utf-8")
+    )
+    resolved_attribution = attribution_bytes.decode("utf-8").strip() or DEFAULT_ATTRIBUTION
+
+    manifest = {
+        "schema_version": SCHEMA_VERSION,
+        "region_id": region_id,
+        "region_name": region_name or region_id,
+        "version": version,
+        "map_file": "tiles.mbtiles",
+        "routing_file": "graph.json",
+        "file_sizes": {
+            "tiles.mbtiles": len(tiles_bytes),
+            "graph.json": len(graph_bytes),
+            "ATTRIBUTION.txt": len(attribution_bytes),
+        },
+        "sha256": {
+            "tiles.mbtiles": hashlib.sha256(tiles_bytes).hexdigest(),
+            "graph.json": hashlib.sha256(graph_bytes).hexdigest(),
+            "ATTRIBUTION.txt": hashlib.sha256(attribution_bytes).hexdigest(),
+        },
+        "build_timestamp": build_timestamp or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "attribution": resolved_attribution,
+        "minimum_app_version": minimum_app_version,
+    }
+    manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+    entries = [
+        ("tiles.mbtiles", tiles_bytes),
+        ("graph.json", graph_bytes),
+        ("ATTRIBUTION.txt", attribution_bytes),
+        ("manifest.json", manifest_bytes),
+    ]
+    expanded_bytes = sum(len(data) for _, data in entries)
     with zipfile.ZipFile(archive_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for file_path, arcname in ((mbtiles_path, "tiles.mbtiles"), (graph_path, "graph.json")):
-            data = file_path.read_bytes()
-            expanded_bytes += len(data)
+        for arcname, data in entries:
             info = zipfile.ZipInfo(filename=arcname, date_time=(2026, 12, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(info, data)
 
     sha256_hex, archive_bytes = compute_sha256_and_size(archive_path)
-    download_url = f"{cdn_base_url.rstrip('/')}/{archive_name}"
+    prefix = object_prefix_template.format(region_id=region_id, version=version).strip("/")
+    object_key = f"{prefix}/{archive_name}" if prefix else archive_name
+    download_url = f"{cdn_base_url.rstrip('/')}/{object_key}"
     return PackagedRegionArchive(
         region_id=region_id,
         version=version,
@@ -110,6 +202,7 @@ def package_region_pack(
         expanded_bytes=expanded_bytes,
         sha256=sha256_hex,
         download_url=download_url,
+        object_key=object_key,
     )
 
 
@@ -169,7 +262,8 @@ def upload_archive_via_aws_cli(
     """Upload a packaged region archive to R2 or S3 using the `aws` CLI."""
     if shutil.which("aws") is None:
         raise PackBuildError("`aws` CLI not found in PATH; install AWS CLI to upload packs.")
-    dest = f"s3://{config.bucket}/{archive.archive_path.name}"
+    key = archive.object_key or archive.archive_path.name
+    dest = f"s3://{config.bucket}/{key}"
     cmd = ["aws", "s3", "cp", str(archive.archive_path), dest, "--content-type", "application/zip"]
     if config.endpoint_url:
         cmd.extend(["--endpoint-url", config.endpoint_url])

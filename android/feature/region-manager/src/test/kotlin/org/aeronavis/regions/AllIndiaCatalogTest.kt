@@ -274,4 +274,40 @@ class AllIndiaCatalogTest {
             sql("DELETE FROM tiles WHERE rowid > 1")
         }
     }
+
+    @Test
+    fun downloadReportsProgressAndCleansUpWhenCancelled() {
+        val filesDir = tempFolder.newFolder("files-cancel").toPath()
+        val pune = requireNotNull(AllIndiaCatalog.findById("in-mh-pune-v1"))
+        val payload = ByteArray(16384) { 0x2A }
+        val sha = sha256Hex(payload)
+        val dest = filesDir.resolve("pack.zip")
+
+        val progressUpdates = mutableListOf<Long>()
+        IndiaPackService.downloadPackToFile(
+            entry = pune,
+            destination = dest,
+            expectedSha256 = sha,
+            maxArchiveBytes = payload.size.toLong(),
+            streamOpener = { ByteArrayInputStream(payload) },
+            onProgress = { read, _ -> progressUpdates.add(read) }
+        )
+        assertTrue(Files.isRegularFile(dest))
+        assertTrue(progressUpdates.isNotEmpty())
+        assertEquals(payload.size.toLong(), progressUpdates.last())
+
+        val cancelledDest = filesDir.resolve("cancelled.zip")
+        var chunks = 0
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException::class.java) {
+            IndiaPackService.downloadPackToFile(
+                entry = pune,
+                destination = cancelledDest,
+                expectedSha256 = sha,
+                maxArchiveBytes = payload.size.toLong(),
+                streamOpener = { ByteArrayInputStream(payload) },
+                isCancelled = { chunks++ >= 1 }
+            )
+        }
+        assertFalse(Files.exists(cancelledDest))
+    }
 }

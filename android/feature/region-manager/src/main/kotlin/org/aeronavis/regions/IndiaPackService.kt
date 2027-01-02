@@ -91,14 +91,18 @@ object IndiaPackService {
 
     /**
      * Streams a pack archive over HTTPS into a destination file while enforcing
-     * an upper byte bound and SHA-256 verification before exposing [destination].
+     * available storage, an upper byte bound, cancellation, progress callbacks,
+     * and SHA-256 verification before exposing [destination].
      */
     fun downloadPackToFile(
         entry: IndiaRegionEntry,
         destination: Path,
         expectedSha256: String = entry.sha256,
         maxArchiveBytes: Long = entry.archiveBytes,
-        streamOpener: (String) -> InputStream = ::openHttpsStream
+        streamOpener: (String) -> InputStream = ::openHttpsStream,
+        onProgress: ((bytesRead: Long, totalBytes: Long?) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false },
+        checkAvailableStorage: Boolean = true
     ): Path {
         require(entry.downloadUrl.startsWith("https://")) {
             "Pack download URL must use HTTPS for ${entry.regionId}"
@@ -112,6 +116,15 @@ object IndiaPackService {
 
         val parent = destination.parent
         if (parent != null) Files.createDirectories(parent)
+        if (checkAvailableStorage) {
+            val storageAnchor = parent ?: destination.toAbsolutePath().parent
+            if (storageAnchor != null) {
+                val usable = Files.getFileStore(storageAnchor).usableSpace
+                if (usable < maxArchiveBytes) {
+                    throw IOException("Insufficient storage for ${entry.regionId}: need $maxArchiveBytes bytes, have $usable bytes")
+                }
+            }
+        }
         val tempFile = destination.resolveSibling("${destination.fileName}.part-${UUID.randomUUID()}")
         val digest = MessageDigest.getInstance("SHA-256")
         var totalRead = 0L
@@ -120,6 +133,9 @@ object IndiaPackService {
                 Files.newOutputStream(tempFile).use { output ->
                     val buf = ByteArray(8192)
                     while (true) {
+                        if (isCancelled()) {
+                            throw java.util.concurrent.CancellationException("Download cancelled for ${entry.regionId}")
+                        }
                         val read = input.read(buf)
                         if (read < 0) break
                         if (read == 0) continue
@@ -129,6 +145,7 @@ object IndiaPackService {
                         }
                         digest.update(buf, 0, read)
                         output.write(buf, 0, read)
+                        onProgress?.invoke(totalRead, maxArchiveBytes)
                     }
                 }
             }
@@ -181,11 +198,17 @@ object IndiaPackService {
         maxArchiveBytes: Long = entry.archiveBytes,
         maxExpandedBytes: Long = entry.expandedBytes,
         verifier: RegionTransfer.SignatureVerifier? = null,
-        streamOpener: (String) -> InputStream = ::openHttpsStream
+        streamOpener: (String) -> InputStream = ::openHttpsStream,
+        onProgress: ((bytesRead: Long, totalBytes: Long?) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false }
     ): LoadedRegionPack {
         val targetDir = regionDir(filesDir, entry)
         val regionParent = targetDir.parent
         Files.createDirectories(regionParent)
+        val usable = Files.getFileStore(regionParent).usableSpace
+        if (usable < maxArchiveBytes + maxExpandedBytes) {
+            throw IOException("Insufficient storage to install ${entry.regionId}")
+        }
         val tempArchive = regionParent.resolve(".download-${UUID.randomUUID()}.zip")
         try {
             downloadPackToFile(
@@ -193,7 +216,10 @@ object IndiaPackService {
                 destination = tempArchive,
                 expectedSha256 = expectedSha256,
                 maxArchiveBytes = maxArchiveBytes,
-                streamOpener = streamOpener
+                streamOpener = streamOpener,
+                onProgress = onProgress,
+                isCancelled = isCancelled,
+                checkAvailableStorage = false
             )
             return extractAndActivateArchive(
                 entry = entry,
