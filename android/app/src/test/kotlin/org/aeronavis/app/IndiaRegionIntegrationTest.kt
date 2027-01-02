@@ -207,7 +207,10 @@ class IndiaRegionIntegrationTest {
         )
         val dir = IndiaPackService.regionDir(filesDir, pune)
         java.nio.file.Files.createDirectories(dir)
-        java.nio.file.Files.writeString(dir.resolve("graph.json"), """{"nodes":["A","B"],"edges":[]}""")
+        java.nio.file.Files.write(
+            dir.resolve("graph.json"),
+            """{"nodes":["A","B"],"edges":[]}""".toByteArray(Charsets.UTF_8)
+        )
         assertEquals(
             org.aeronavis.regions.RegionPackStatus.INSTALLED,
             controller.inspectRegionStatus(pune, filesDir).status
